@@ -1,584 +1,677 @@
-// Obsidian Prism — Ch24 Context Guard Shield, CSS & Overlay UI Helpers
 (function (root) {
-  'use strict';
-  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
-  if (!G) return;
+ 'use strict';
+ const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
+ if (!G) return;
+ const I = G.__agPrismContextGuardI18n || (typeof require === 'function' ? (() => { try { return require('./context-guard-i18n.js'); } catch { return null; } })() : null) || null;
+ const A = I?.ASSETS || {}, S = A.SEL || {};
+ const THRESHOLDS = A.THRESHOLDS, MODES = A.MODES, GUID_RE = A.GUID_RE, SCROLL_NAV_KEYS = A.SCROLL_NAV_KEYS;
 
-  const THRESHOLDS = Object.freeze(['off', '75', '80', '85', '90']);
-  const SCROLL_NAV_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
-  const FALLBACK_COPY = Object.freeze({
-    title: 'Auto-Compact Threshold',
-    titleTip: 'Trigger /compact automatically when context usage reaches threshold',
-    clearBtn: 'New & Brief',
-    clearTip: 'Start a fresh conversation carrying a redacted brief (alias: /clear)',
-    off: 'Off',
-    briefHead: '[Session Brief (Redacted)]',
-    briefGoal: 'Goal',
-    briefLatest: 'Latest progress',
-    briefNext: 'Focus next',
-    briefTail: 'Continue cleanly from this state.',
-    countdownPrefix: 'Context reached',
-    countdownSuffix: 's until /compact',
-    cancelBtn: 'Cancel',
-    snoozeBtn: 'Snooze 2m',
-    compactNowBtn: 'Compact now',
-  });
+ const safe = (fn) => { try { return fn(); } catch {} };
+ const ga = (el, k) => el?.getAttribute?.(k);
+ const sa = (el, k, v) => el?.setAttribute?.(k, v);
+ const q = (el, s) => el?.querySelector?.(s) || null;
+ const qa = (el, s) => Array.from(el?.querySelectorAll?.(s) || []);
+ const mkEv = (Ctor, type, init) => { try { return typeof Ctor === 'function' ? new Ctor(type, init) : null; } catch { return null; } };
+ const clearKids = (el) => { while (el.firstChild) el.removeChild(el.firstChild); };
+ const setTxt = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+ const resolveLocaleIdx = (l, d, w) => I?.resolveLocaleIdx?.(l, d, w) ?? 2;
+ const tCopy = (k, idx) => I?.getCopyText?.(k, idx) ?? '';
+ const redactText = (s, keepLines) => A.redactText?.(s, keepLines) ?? String(s || '');
+ const buildCleanBriefHelper = (ctx, focus) => A.buildCleanBriefHelper?.(ctx, focus) ?? '';
 
-  const CARD_CSS =
-    '.ag-pcg-sec{grid-column:2;margin-top:8px;padding-top:8px;border-top:1px solid var(--d,rgba(148,163,184,.18));display:flex;flex-direction:column;gap:6px;font-family:var(--ui,system-ui,sans-serif);}\n' +
-    '.ag-pcg-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;line-height:1.2;color:var(--mu,#94a3b8);}\n' +
-    '.ag-pcg-lbl{font-weight:600;color:var(--f,#eef1f7);}\n' +
-    '.ag-pcg-clr{border:1px solid var(--d,rgba(148,163,184,.24));background:var(--ct,rgba(148,163,184,.1));color:var(--f,#eef1f7);border-radius:6px;padding:2px 7px;font-size:10.5px;font-weight:500;cursor:pointer;}\n' +
-    '.ag-pcg-clr:hover,.ag-pcg-btn:hover{border-color:var(--ac,#3186ff);color:var(--f,#eef1f7);}\n' +
-    '.ag-pcg-seg{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}\n' +
-    '.ag-pcg-btn{flex:1 1 auto;min-width:34px;border:1px solid var(--d,rgba(148,163,184,.22));background:var(--ct,rgba(148,163,184,.08));color:var(--mu,#94a3b8);border-radius:6px;padding:3px 6px;font-size:10.5px;font-weight:500;cursor:pointer;text-align:center;}\n' +
-    '.ag-pcg-btn[aria-pressed="true"]{background:var(--sl,rgba(49,134,255,.18));color:var(--f,#eef1f7);border-color:var(--ac,#3186ff);font-weight:600;}';
+ function markNoTranslate(el) {
+  if (!el || typeof el.setAttribute !== 'function') return el;
+  for (const [k, v] of [['data-ag-prism-cg-owned', '1'], ['data-ag-no-i18n', '1'], ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1']]) el.setAttribute(k, v);
+  return el;
+ }
 
-  const BANNER_CSS =
-    '.ag-pcg-cd{position:fixed;right:18px;bottom:84px;z-index:2147482000;display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:min(460px,calc(100vw - 24px));padding:8px 11px;border-radius:10px;border:1px solid var(--ag-cs-border-2,rgba(148,163,184,.34));background:var(--ag-cs-menu-bg,var(--background,rgba(18,20,28,.94)));color:var(--foreground,#eef1f7);box-shadow:0 10px 28px -8px rgba(0,0,0,.48);font-family:var(--ag-cs-ui-stack,system-ui,sans-serif);font-size:12px;line-height:1.3;pointer-events:auto;}\n' +
-    '.ag-pcg-cd-msg{font-weight:500;white-space:nowrap;}\n' +
-    '.ag-pcg-cd-acts{display:inline-flex;align-items:center;gap:5px;}\n' +
-    '.ag-pcg-cd-btn{border:1px solid var(--ag-cs-border-1,rgba(148,163,184,.28));background:var(--ag-cs-pill-bg,rgba(148,163,184,.12));color:inherit;border-radius:6px;padding:3px 8px;font:inherit;font-size:11px;font-weight:500;cursor:pointer;}\n' +
-    '.ag-pcg-cd-btn:hover{border-color:var(--ag-cs-accent,#3186ff);}\n' +
-    '.ag-pcg-cd-btn[data-primary="1"]{background:var(--primary,#3186ff);color:var(--primary-foreground,#fff);border-color:transparent;}';
-
-  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-  const safe = (fn) => { try { return fn(); } catch {} };
-  const ga = (el, k) => el?.getAttribute?.(k);
-  const sa = (el, k, v) => el?.setAttribute?.(k, v);
-  const q = (el, s) => el?.querySelector?.(s) || null;
-  const qa = (el, s) => Array.from(el?.querySelectorAll?.(s) || []);
-  const i18nApi = () => G.__agPrismContextGuardI18n || (typeof window !== 'undefined' && window.__agPrismContextGuardI18n) || null;
-
-  function resolveLocaleIdx(rawLang, doc, win) {
-    const api = i18nApi();
-    if (api && typeof api.resolveLocaleIdx === 'function') return api.resolveLocaleIdx(rawLang, doc, win);
-    const raw = String((rawLang && rawLang !== 'auto' ? rawLang : '') || ga(doc?.documentElement, 'data-ag-cs-lang') || win?.navigator?.language || 'en').toLowerCase();
-    return raw.startsWith('zh-tw') || raw.startsWith('zh-hk') ? 1 : raw.startsWith('zh') || raw.startsWith('yue') ? 0 : 2;
+ function makeEl(doc, tag, cls, attrs, text, kids) {
+  const el = doc.createElement(tag);
+  if (cls) el.className = cls;
+  for (const k in attrs || {}) sa(el, k, attrs[k]);
+  if (text != null) el.textContent = String(text);
+  for (const c of kids || []) if (c) el.appendChild(c);
+  return el;
+ }
+ const onClk = (el, fn) => el.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); fn(el); });
+ function mkBtn(doc, cls, label, attrs, onClick) {
+  const b = markNoTranslate(makeEl(doc, 'button', cls, attrs, label));
+  b.type = 'button';
+  if (onClick) onClk(b, onClick);
+  return b;
+ }
+ function build(doc, spec, slots) {
+  const [tag, cls, attrs, key, kids, slot] = spec;
+  const el = makeEl(doc, tag, cls, attrs, null, (kids || []).map((n) => (Array.isArray(n) ? build(doc, n, slots) : n)));
+  if (key) sa(el, 'data-ag-pcg-k', key);
+  if (slot) slots[slot] = el;
+  return el;
+ }
+ const wire = (root, onAct) => {
+  for (const b of qa(root, 'button[data-ag-pcg-act]')) { b.type = 'button'; onClk(b, () => onAct(ga(b, 'data-ag-pcg-act'))); }
+ };
+ const relabel = (root, idx) => {
+  for (const el of qa(root, '[data-ag-pcg-k]')) setTxt(el, tCopy(ga(el, 'data-ag-pcg-k'), idx));
+  for (const el of qa(root, '[data-ag-pcg-ph]')) el.placeholder = tCopy(ga(el, 'data-ag-pcg-ph'), idx);
+ };
+ const actBtn = (act, key, cls = 'ag-pcg-btn') => ['button', cls, { 'data-ag-pcg-act': act, 'data-ag-pcg-k': key }];
+ const STYLE_ID = 'ag-prism-context-guard-cd-css';
+ const overlayParent = (doc) => doc?.getElementById?.('ag-prism-overlay-portal') || doc?.body || doc?.documentElement || null;
+ function mountStyle(doc, parent, cur, id, css) {
+  if (!css) return null;
+  const live = (cur && cur.isConnected !== false ? cur : null) || (id ? doc.getElementById?.(id) : null) || null;
+  if (live) return live;
+  const st = markNoTranslate(makeEl(doc, 'style', null, id ? { id } : null, css));
+  (doc.head || parent).appendChild(st);
+  return st;
+ }
+ const MODE_KEY = { notify: 'modeNotify', confirm: 'modeConfirm', auto: 'modeAuto' };
+ function mkSegRow(doc, capKey, attr, vals) {
+  const seg = makeEl(doc, 'div', 'ag-pcg-seg');
+  for (const val of vals) seg.appendChild(mkBtn(doc, 'ag-pcg-btn', '', { [attr]: val, 'data-ag-pcg-act': `${attr.slice(12)}:${val}` }));
+  return makeEl(doc, 'div', 'ag-pcg-row', null, null, [makeEl(doc, 'span', 'ag-pcg-cap', { 'data-ag-pcg-k': capKey }), seg]);
+ }
+ const segPair = (doc) => [mkSegRow(doc, 'prefsTip', 'data-ag-pcg-mode', MODES), mkSegRow(doc, 'thLabel', 'data-ag-pcg-th', THRESHOLDS)];
+ function syncSeg(root, idx, cfg) {
+  for (const b of qa(root, '[data-ag-pcg-mode],[data-ag-pcg-th]')) {
+   const m = ga(b, 'data-ag-pcg-mode'), v = m || ga(b, 'data-ag-pcg-th');
+   setTxt(b, m ? tCopy(MODE_KEY[m], idx) : v === 'off' ? tCopy('off', idx) : `${v}%`);
+   sa(b, 'aria-pressed', String((m ? cfg.mode || 'auto' : cfg.threshold) === v));
   }
+ }
 
-  function tCopy(k, idx) {
-    const api = i18nApi();
-    if (api && typeof api.getCopyText === 'function') return api.getCopyText(k, idx);
-    return FALLBACK_COPY[k] || '';
+ const HIDDEN_CLASS_RE = /(?:^|\s)(?:hidden|invisible)(?:\s|$)/;
+ const inSidePanel = (n) => Boolean(n?.closest?.(S.SIDE_PANEL));
+ function isNodeVisible(el) {
+  if (!el || el.hidden === true || el.isConnected === false) return false;
+  if (ga(el, 'aria-hidden') === 'true' || ga(el, 'hidden') !== null) return false;
+  if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
+  if (el.classList?.contains?.('hidden') || el.classList?.contains?.('invisible') || (!el.classList && HIDDEN_CLASS_RE.test(String(el.className || '')))) return false;
+  if (el.closest?.('[hidden],[inert],[aria-hidden="true"],.hidden,.invisible') || el.closest?.(S.COLLAPSED)) return false;
+  if (typeof el.checkVisibility === 'function' && !safe(() => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }))) return false;
+  if (typeof el.getBoundingClientRect === 'function') {
+   const r = safe(() => el.getBoundingClientRect());
+   if (r && (r.width <= 0 || r.height <= 0)) return false;
   }
+  return true;
+ }
+ const isClickable = (b) => Boolean(b && !inSidePanel(b) && !b.disabled && !b.hasAttribute?.('disabled') && ga(b, 'aria-disabled') !== 'true' && typeof b.click === 'function');
 
-  function markNoTranslate(el) {
-    if (!el || typeof el.setAttribute !== 'function') return el;
-    for (const [k, v] of [['data-ag-prism-cg-owned', '1'], ['data-ag-no-i18n', '1'], ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1']]) {
-      el.setAttribute(k, v);
-    }
-    return el;
+ function findConvView(doc) {
+  const b = S.CONV;
+  return q(doc, `${b}[data-active="true"],${b}[data-focused="true"]`) || q(doc, b);
+ }
+ function getPulseHost(doc, scope) {
+  const cv = scope || findConvView(doc);
+  return (cv && q(cv, S.PULSE_BAR)) || doc?.getElementById?.('ag-prism-pulse-bar') || q(doc, S.PULSE_BAR);
+ }
+ const countConvBubbles = (docOrCv) => {
+  const scope = docOrCv?.matches?.(S.CONV) ? docOrCv : (findConvView(docOrCv) || docOrCv);
+  return qa(scope, S.BUBBLE).filter((n) => !inSidePanel(n)).length;
+ };
+ const noticeCount = (scope, doc) => {
+  const root = scope || findConvView(doc);
+  return root ? qa(root, '[data-testid="cleared-step-notice"]').filter((n) => !inSidePanel(n)).length : 0;
+ };
+ function isStreaming(doc) {
+  if (ga(doc?.documentElement, 'data-ag-cs-stream-active') === '1') return true;
+  const cv = findConvView(doc);
+  const list = cv ? (cv.matches?.(S.STREAM) ? [cv, ...qa(cv, S.STREAM)] : qa(cv, S.STREAM)) : qa(doc, S.STREAM);
+  return list.some((el) => el && !el.disabled && !el.hasAttribute?.('disabled') && ga(el, 'aria-disabled') !== 'true' && !inSidePanel(el) && !el.closest?.(S.DIALOG_SKIP) && isNodeVisible(el));
+ }
+
+ function hasPendingApproval(doc, snap, extraFn) {
+  if (snap?.pendingApproval === true || (typeof extraFn === 'function' && extraFn())) return true;
+  const cv = findConvView(doc), scopes = cv ? [cv] : [];
+  if (doc && doc !== cv) scopes.push(doc);
+  return scopes.some((scope) =>
+   qa(scope, S.APPROVAL_CONTAINER).some((el) => el && !inSidePanel(el) && isNodeVisible(el) && !el.closest?.('[data-testid="ask-question-entry-readonly"],' + S.DIFF_SKIP) && (ga(el, 'data-testid') !== 'ask-question-option' || ga(el, 'aria-disabled') !== 'true')) ||
+   qa(scope, S.APPROVAL_BTN).some((b) => b && !inSidePanel(b) && isNodeVisible(b) && !b.disabled && ga(b, 'aria-disabled') !== 'true' && !b.closest?.(S.DIFF_SKIP + ',[data-testid="agent-input-box"]')));
+ }
+
+ function findComposer(doc) {
+  const ok = (el) => el && !inSidePanel(el) && isNodeVisible(el);
+  for (const box of qa(doc, S.COMPOSER)) {
+   if (ok(box)) { const ed = qa(box, S.EDITOR).find(ok); if (ed) return ed; }
   }
+  return qa(findConvView(doc) || doc, S.EDITOR).find((el) => ok(el) && el.closest?.(S.COMPOSER + ',[data-testid="composer-editor"]')) || null;
+ }
 
-  function redactText(input) {
-    return String(input || '')
-      .replace(/```[\s\S]*?```/g, ' [code] ')
-      .replace(/-----BEGIN [A-Z0-9 ]+PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+PRIVATE KEY-----/g, '[REDACTED_KEY]')
-      .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
-      .replace(/([?&](?:api_?key|key|token|access_token|refresh_token|secret|password)=)[^&\s]+/gi, '$1[REDACTED]')
-      .replace(/\b((?:api_?key|access_token|refresh_token|client_secret|secret_?key|password|token)\s*[:=]\s*["']?)[^\s"',;]+/gi, '$1[REDACTED]')
-      .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [REDACTED]')
-      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
-      .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{25,}|AKIA[0-9A-Z]{16})\b/g, '[REDACTED_TOKEN]')
-      .replace(/\s+/g, ' ').trim();
+ const detectHostCompacting = (doc, scope) => qa(scope || findConvView(doc) || doc, '[data-testid*="compact"],[data-compacting="true"]').some((el) => !inSidePanel(el) && isNodeVisible(el) && /compact/i.test(String(el.textContent || '')));
+
+ const sampleContextSnapshotHelper = (o) => A.sampleContextSnapshotHelper({ findFiberCid, ...o });
+ function scanFiber(el, maxHops, pick) {
+  return safe(() => {
+   for (const k in el || {}) if (k.startsWith('__react')) for (let f = el[k], h = 0; f && h < maxHops; f = f.return, h++) {
+    const v = pick(f);
+    if (v) return v;
+   }
+  }) || '';
+ }
+ function findFiberCid(startEl) {
+  for (let n = startEl, d = 0; n && d < 4; n = n.parentElement, d++) {
+   const hit = scanFiber(n, 24, (f) => { const p = f.memoizedProps, v = p?.cascadeId || p?.conversationId || p?.activeConversationId; return typeof v === 'string' && GUID_RE.test(v.trim()) ? v.trim().toLowerCase() : ''; });
+   if (hit) return hit;
   }
+  return '';
+ }
 
-  function parseClearCommand(raw) {
-    const m = /^\/clear(?:\s+([\s\S]+))?$/i.exec(String(raw || '').replace(/\u200B/g, '').trim());
-    if (!m) return null;
-    const arg = String(m[1] || '').trim();
-    if (!arg || arg.toLowerCase() === 'keep') return { mode: 'keep', focus: '' };
-    if (/^(?:blank|empty|fresh)$/i.test(arg)) return { mode: 'blank', focus: '' };
-    return { mode: 'keep', focus: redactText(arg).slice(0, 240) };
+ function cidState(cvOrFn, win) {
+  return safe(() => {
+   const cv = typeof cvOrFn === 'function' ? cvOrFn() : cvOrFn;
+   const paneCid = A.extractPaneCid ? A.extractPaneCid(cv, findFiberCid) : '';
+   const urlCid = A.extractUrlCid ? A.extractUrlCid(win) : '';
+   const cidMismatch = Boolean(urlCid && paneCid && urlCid !== paneCid);
+   return { cid: cidMismatch ? '' : (paneCid || urlCid || 'default-session'), paneCid, urlCid, cidMismatch };
+  }) || { cid: 'default-session', paneCid: '', urlCid: '', cidMismatch: false };
+ }
+ const detectCascadeIdHelper = (cvOrFn, win) => { const st = cidState(cvOrFn, win); return st.cidMismatch ? '' : (st.cid || 'default-session'); };
+
+ function hookHistoryNav(win, onRouteChange) {
+  const hist = win?.history;
+  if (!hist || (typeof hist.pushState !== 'function' && typeof hist.replaceState !== 'function')) return null;
+  const sym = Symbol.for('agPrism.historyHook');
+  let hook = win[sym];
+  const isFn = (f) => typeof f === 'function';
+  if (!hook || (hist.pushState !== hook.wrapPush && hist.replaceState !== hook.wrapReplace)) {
+   const emit = () => { for (const fn of Array.from(hook.listeners)) safe(fn); };
+   hook = { origPush: isFn(hist.pushState) ? hist.pushState : null, origReplace: isFn(hist.replaceState) ? hist.replaceState : null, wrapPush: null, wrapReplace: null, listeners: new Set() };
+   const wrap = (orig) => function () { const r = orig.apply(this, arguments); emit(); return r; };
+   try {
+    if (hook.origPush) hist.pushState = hook.wrapPush = wrap(hook.origPush);
+    if (hook.origReplace) hist.replaceState = hook.wrapReplace = wrap(hook.origReplace);
+   } catch { return null; }
+   win[sym] = hook;
   }
-
-  function findProtoDesc(obj, prop) {
-    for (let c = obj ? Object.getPrototypeOf(obj) : null; c; c = Object.getPrototypeOf(c)) {
-      const d = Object.getOwnPropertyDescriptor(c, prop);
-      if (d) return d;
-    }
-    return null;
-  }
-
-  function isEditableTarget(t) {
-    if (!t || typeof t !== 'object') return false;
-    const tag = String(t.tagName || '').toUpperCase();
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' ||
-      Boolean(t.isContentEditable || ga(t, 'contenteditable') === 'true' || t.closest?.('[contenteditable="true"], [data-lexical-editor="true"]'));
-  }
-
-  function engageScrollShield(ctx) {
-    const {
-      doc, nowFn, shieldMs, maxMs, getStartCid, detectCascadeId,
-      isStreaming, isDestroyed, onUserScrollAt, getActiveShield, setActiveShield, findConvView,
-    } = ctx;
-    const prev = getActiveShield();
-    if (prev) { safe(() => prev.release()); setActiveShield(null); }
-    const vp = q(findConvView(), '[data-testid="autoscroll-viewport"]') || q(doc, '[data-testid="autoscroll-viewport"]');
-    if (!vp || vp.isConnected === false) return { active: false, release() {} };
-
-    const startCid = getStartCid();
-    const hadTop = hasOwn(vp, 'scrollTop'), ownTop = hadTop ? Object.getOwnPropertyDescriptor(vp, 'scrollTop') : null;
-    const protoTop = findProtoDesc(vp, 'scrollTop');
-    const desc = protoTop?.get && protoTop?.set ? protoTop : (ownTop?.get && ownTop?.set ? ownTop : null);
-    let rawTop = desc ? 0 : (Number(vp.scrollTop) || 0);
-    const getTop = desc ? () => Number(desc.get.call(vp)) || 0 : () => rawTop;
-    const setTop = desc ? (v) => safe(() => desc.set.call(vp, v)) : (v) => { rawTop = Math.max(0, Number(v) || 0); };
-
-    let pinned = getTop(), intentUntil = 0, dy = 0, drag = false, rel = false, sawSt = false, relT = null, topOv = false;
-    const t0 = nowFn(), sL = [], ovs = [];
-    const shieldTopGet = () => getTop();
-    const isIntent = () => drag || nowFn() <= intentUntil;
-    const mark = (ms = 400) => { intentUntil = Math.max(intentUntil, nowFn() + ms); };
-    const handle = { active: true, release: () => {} };
-
-    const release = () => {
-      if (rel) return;
-      rel = true; handle.active = false;
-      if (relT) { clearTimeout(relT); relT = null; }
-      while (sL.length) safe(() => sL.pop()());
-      if (topOv) {
-        safe(() => {
-          const curDesc = Object.getOwnPropertyDescriptor(vp, 'scrollTop');
-          if (curDesc?.get === shieldTopGet) {
-            if (!hadTop) delete vp.scrollTop;
-            else if (ownTop) Object.defineProperty(vp, 'scrollTop', 'value' in ownTop ? { ...ownTop, value: getTop() } : ownTop);
-          }
-        });
-        topOv = false;
-      }
-      while (ovs.length) {
-        const it = ovs.pop();
-        safe(() => {
-          const curDesc = Object.getOwnPropertyDescriptor(vp, it.n);
-          if (curDesc?.value === it.fn) {
-            if (!it.had) delete vp[it.n];
-            else if (it.d) Object.defineProperty(vp, it.n, it.d);
-          }
-        });
-      }
-      if (getActiveShield() === handle) setActiveShield(null);
-    };
-    handle.release = release;
-
-    safe(() => {
-      if (!hadTop || ownTop?.configurable !== false) {
-        Object.defineProperty(vp, 'scrollTop', { configurable: true, enumerable: Boolean(ownTop?.enumerable), get: shieldTopGet, set: () => {} });
-        topOv = true;
-      }
-    });
-    for (const n of ['scrollTo', 'scroll', 'scrollBy']) {
-      safe(() => {
-        const had = hasOwn(vp, n), d = had ? Object.getOwnPropertyDescriptor(vp, n) : null;
-        if (!had || d?.configurable !== false) {
-          const fn = () => {};
-          Object.defineProperty(vp, n, { configurable: true, writable: true, enumerable: Boolean(d?.enumerable), value: fn });
-          ovs.push({ n, had, d, fn });
-        }
-      });
-    }
-
-    const addSL = (t, ev, fn, o) => { if (t?.addEventListener) { t.addEventListener(ev, fn, o); sL.push(() => t.removeEventListener?.(ev, fn, o)); } };
-    const onW = (ev) => { dy = Number(ev?.deltaY) || 0; onUserScrollAt(nowFn()); mark(420); };
-    const onT = () => { dy = 0; onUserScrollAt(nowFn()); mark(480); };
-    const onPD = (ev) => {
-      if (ev?.target?.closest?.('[data-testid="conversation-row-sidebar"]')) { release(); return; }
-      const btn = ev?.target?.closest?.('button');
-      if (btn && /scroll.?to.?bottom|\u6eda\u52a8\u5230\u5e95\u90e8|\u56de\u5230\u6700\u65b0/i.test(`${ga(btn, 'aria-label') || ''} ${ga(btn, 'data-testid') || ''} ${btn.textContent || ''}`)) { release(); return; }
-      if (ev?.target === vp || vp.contains?.(ev?.target)) { drag = true; mark(450); }
-    };
-    const onPM = (ev) => { if (drag && (ev?.buttons === undefined || ev.buttons > 0)) mark(350); };
-    const onPU = () => { if (drag) { drag = false; mark(220); } };
-    const onPC = () => { drag = false; };
-    const onKD = (ev) => {
-      if (!ev || !SCROLL_NAV_KEYS.has(ev.key) || isEditableTarget(ev.target)) return;
-      dy = ev.key === 'ArrowUp' || ev.key === 'PageUp' || ev.key === 'Home' ? -1 : 1;
-      onUserScrollAt(nowFn()); mark(380);
-    };
-    const onSc = () => {
-      if (rel || isDestroyed()) return;
-      const cur = getTop();
-      if ((!isIntent() || (dy < 0 && cur - pinned > 260)) && Math.abs(cur - pinned) > 1) { setTop(pinned); return; }
-      pinned = cur;
-      if (isIntent() && dy > 0 && (Number(vp.scrollHeight) || 0) - (Number(vp.clientHeight) || 0) - cur <= 24) release();
-    };
-    addSL(vp, 'wheel', onW, { passive: true, capture: true });
-    addSL(doc, 'wheel', onW, { passive: true, capture: true });
-    addSL(vp, 'touchstart', onT, { passive: true });
-    addSL(vp, 'touchmove', onT, { passive: true });
-    addSL(doc, 'pointerdown', onPD, true);
-    addSL(doc, 'pointermove', onPM, true);
-    addSL(doc, 'pointerup', onPU, true);
-    addSL(doc, 'pointercancel', onPC, true);
-    addSL(doc, 'keydown', onKD, true);
-    addSL(vp, 'scroll', onSc, false);
-
-    const sched = (ms) => {
-      if (rel || isDestroyed()) return;
-      relT = setTimeout(() => {
-        relT = null;
-        if (rel || isDestroyed() || vp.isConnected === false) { release(); return; }
-        const curCid = detectCascadeId();
-        if (startCid !== 'default-session' && curCid !== 'default-session' && curCid !== startCid) { release(); return; }
-        const el = nowFn() - t0, st = isStreaming();
-        if (st) sawSt = true;
-        if (el < maxMs && st) { sched(Math.min(600, maxMs - el)); return; }
-        if (sawSt && el < maxMs) { sawSt = false; sched(Math.min(900, maxMs - el)); return; }
-        release();
-      }, ms);
-      relT?.unref?.();
-    };
-    sched(shieldMs);
-    setActiveShield(handle);
-    return handle;
-  }
-
-  function renderCountdownBanner(ctx) {
-    const {
-      doc, win, cfg, nowFn, cdState, state,
-      removeBanner, cancelCountdown, snoozeCountdown, stopCountdown, getSafetyBlocker, triggerSilentCompact,
-    } = ctx;
-    if (!cdState || !doc) { removeBanner(); return; }
-    const parent = doc.getElementById?.('ag-prism-overlay-portal') || doc.body || doc.documentElement;
-    if (!parent) return;
-    const idx = resolveLocaleIdx(cfg.lang, doc, win);
-    if (!state.bannerStyleEl || state.bannerStyleEl.isConnected === false) {
-      state.bannerStyleEl = markNoTranslate(doc.createElement('style'));
-      state.bannerStyleEl.id = 'ag-prism-context-guard-cd-css';
-      state.bannerStyleEl.textContent = BANNER_CSS;
-      (doc.head || parent).appendChild(state.bannerStyleEl);
-    }
-    if (!state.bannerEl || state.bannerEl.parentNode !== parent) {
-      removeBanner();
-      state.bannerStyleEl = markNoTranslate(doc.createElement('style'));
-      state.bannerStyleEl.id = 'ag-prism-context-guard-cd-css';
-      state.bannerStyleEl.textContent = BANNER_CSS;
-      (doc.head || parent).appendChild(state.bannerStyleEl);
-      const box = markNoTranslate(doc.createElement('div'));
-      box.className = 'ag-pcg-cd';
-      sa(box, 'data-testid', 'ag-prism-context-guard-countdown');
-      sa(box, 'role', 'status');
-      sa(box, 'aria-live', 'polite');
-      const msg = doc.createElement('span');
-      msg.className = 'ag-pcg-cd-msg';
-      const acts = doc.createElement('div');
-      acts.className = 'ag-pcg-cd-acts';
-      const mkAct = (act, label, pri) => {
-        const b = doc.createElement('button');
-        b.type = 'button';
-        b.className = 'ag-pcg-cd-btn';
-        sa(b, 'data-ag-pcg-act', act);
-        if (pri) sa(b, 'data-primary', '1');
-        b.textContent = label;
-        return b;
-      };
-      const bCancel = mkAct('cancel-countdown', tCopy('cancelBtn', idx), false);
-      const bSnooze = mkAct('snooze-countdown', tCopy('snoozeBtn', idx), false);
-      const bNow = mkAct('compact-now', tCopy('compactNowBtn', idx), true);
-      bCancel.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); cancelCountdown(); });
-      bSnooze.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); snoozeCountdown(); });
-      bNow.addEventListener('click', (ev) => {
-        ev?.preventDefault?.(); ev?.stopPropagation?.();
-        if (getSafetyBlocker()) { stopCountdown(); return; }
-        triggerSilentCompact();
-      });
-      acts.append(bCancel, bSnooze, bNow);
-      box.append(msg, acts);
-      parent.appendChild(box);
-      state.bannerEl = box;
-      state.bannerMsgEl = msg;
-    }
-    const remSec = Math.max(0, Math.ceil((cdState.dueAtMs - nowFn()) / 1000));
-    if (state.bannerMsgEl) {
-      state.bannerMsgEl.textContent = `${tCopy('countdownPrefix', idx)} ${cdState.usedPct}% — ${remSec}${tCopy('countdownSuffix', idx)}`;
-    }
-    for (const b of qa(state.bannerEl, 'button[data-ag-pcg-act]')) {
-      const a = ga(b, 'data-ag-pcg-act');
-      if (a === 'cancel-countdown') b.textContent = tCopy('cancelBtn', idx);
-      else if (a === 'snooze-countdown') b.textContent = tCopy('snoozeBtn', idx);
-      else if (a === 'compact-now') b.textContent = tCopy('compactNowBtn', idx);
-    }
-  }
-
-  function renderCardSection(ctx) {
-    const {
-      doc, win, cfg, state, isDestroyed, getPulseHost, detachCardSection, triggerCleanRestart, persistThreshold,
-    } = ctx;
-    if (isDestroyed() || !cfg.enabled || !doc) { detachCardSection(); return false; }
-    const sr = getPulseHost()?.shadowRoot || null, card = sr?.getElementById?.('context-card') || q(sr, '#context-card');
-    if (!sr || !card) return false;
-    const idx = resolveLocaleIdx(cfg.lang, doc, win);
-    if (state.activeCardRoot !== sr || !state.cardStyleEl || state.cardStyleEl.isConnected === false) {
-      detachCardSection(); state.activeCardRoot = sr;
-      state.cardStyleEl = markNoTranslate(doc.createElement('style'));
-      state.cardStyleEl.textContent = CARD_CSS;
-      sr.appendChild(state.cardStyleEl);
-    }
-    if (!state.cardSectionEl || state.cardSectionEl.parentNode !== card) {
-      const sec = markNoTranslate(doc.createElement('section')), hd = doc.createElement('div'), lbl = doc.createElement('span'), clrBtn = doc.createElement('button'), seg = doc.createElement('div');
-      sec.className = 'ag-pcg-sec'; sa(sec, 'data-testid', 'ag-prism-context-guard-sec');
-      hd.className = 'ag-pcg-hd'; lbl.className = 'ag-pcg-lbl';
-      clrBtn.type = 'button'; clrBtn.className = 'ag-pcg-clr'; sa(clrBtn, 'data-ag-pcg-act', 'clear');
-      clrBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); triggerCleanRestart({ mode: 'keep' }); });
-      hd.appendChild(lbl); hd.appendChild(clrBtn); seg.className = 'ag-pcg-seg';
-      for (const val of THRESHOLDS) {
-        const b = doc.createElement('button');
-        b.type = 'button'; b.className = 'ag-pcg-btn'; sa(b, 'data-ag-pcg-th', val);
-        b.addEventListener('click', (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); persistThreshold(val); });
-        seg.appendChild(b);
-      }
-      sec.appendChild(hd); sec.appendChild(seg);
-      const note = sr.getElementById?.('context-note') || q(sr, '#context-note');
-      if (note && note.parentNode === card) card.insertBefore(sec, note); else card.appendChild(sec);
-      state.cardSectionEl = sec;
-    }
-    const lblEl = q(state.cardSectionEl, '.ag-pcg-lbl'), clrEl = q(state.cardSectionEl, '.ag-pcg-clr');
-    if (lblEl) { lblEl.textContent = tCopy('title', idx); lblEl.title = tCopy('titleTip', idx); }
-    if (clrEl) { clrEl.textContent = tCopy('clearBtn', idx); clrEl.title = tCopy('clearTip', idx); }
-    for (const b of qa(state.cardSectionEl, 'button[data-ag-pcg-th]')) {
-      const v = ga(b, 'data-ag-pcg-th');
-      b.textContent = v === 'off' ? tCopy('off', idx) : `${v}%`;
-      sa(b, 'aria-pressed', String(cfg.threshold === v));
-    }
-    return true;
-  }
-
-  const CID_GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const SIDE_PANEL_SEL = '[data-side-panel-focus-scope="true"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"]';
-  const DIFF_SKIP_SEL = '[data-testid="changed-files-card"], .monaco-diff-editor';
-  const APPROVAL_CONTAINER_SEL = [
-    '[data-testid="ask-question-entry"]:not([data-testid="ask-question-entry-readonly"])',
-    '[data-testid="ask-question-option"]:not([aria-disabled="true"])',
-    '[data-testid="run-command-confirmation"]',
-    '[data-testid="command-approval-card"]',
-    '[data-testid="tool-approval-card"]',
-    '[data-testid="takeover-banner"]',
-    '[data-testid="takeover-dialog"]',
-    '[data-testid="user-takeover-prompt"]',
-    '[data-testid="permission-prompt"]',
-    '[data-testid="confirm-action-card"]',
-  ].join(', ');
-  const APPROVAL_BTN_SEL = [
-    '[data-testid="run-command-button"]',
-    '[data-testid="run-command-confirm-button"]',
-    '[data-testid="accept-command-button"]',
-    '[data-testid="approve-command-button"]',
-    '[data-testid="approve-tool-button"]',
-    '[data-testid="takeover-continue-button"]',
-  ].join(', ');
-  const DIALOG_SKIP_SEL = '[role="dialog"], .agy-overlay, [data-testid="overview-panel"]';
-  const STREAM_INDICATOR_SEL = '[data-testid="input-cancel-button"], [data-testid="stop-button"], [data-testid="cancel-button"], [data-is-streaming="true"], [data-streaming="true"], [aria-busy="true"]';
-  const PULSE_BAR_SEL = '#ag-prism-pulse-bar, [data-ag-prism-pulse-bar="true"], #ag-pulse-status-bar, [data-ag-pulse-bar="true"]';
-  const HIDDEN_CLASS_RE = /(?:^|\s)(?:hidden|invisible)(?:\s|$)/;
-  const inSidePanel = (n) => Boolean(n?.closest?.(SIDE_PANEL_SEL));
-  const isNodeVisible = (el) => {
-    if (!el || el.hidden === true || el.isConnected === false) return false;
-    if (ga(el, 'aria-hidden') === 'true' || ga(el, 'hidden') !== null) return false;
-    if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) return false;
-    if (el.classList?.contains?.('hidden') || el.classList?.contains?.('invisible') || (!el.classList && HIDDEN_CLASS_RE.test(String(el.className || '')))) return false;
-    if (el.closest?.('[hidden], [inert], [aria-hidden="true"], .hidden, .invisible')) return false;
-    if (typeof el.checkVisibility === 'function') {
-      try { if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false; } catch {}
-    }
-    if (typeof el.getBoundingClientRect === 'function') {
-      const rect = safe(() => el.getBoundingClientRect());
-      if (rect && (rect.width <= 0 || rect.height <= 0)) return false;
-    }
-    return true;
+  hook.listeners.add(onRouteChange);
+  return () => {
+   hook.listeners.delete(onRouteChange);
+   if (hook.listeners.size) return;
+   safe(() => {
+    if (hook.origPush && hist.pushState === hook.wrapPush) hist.pushState = hook.origPush;
+    if (hook.origReplace && hist.replaceState === hook.wrapReplace) hist.replaceState = hook.origReplace;
+   });
+   if (win[sym] === hook) delete win[sym];
   };
-  const isClickable = (b) => Boolean(b && !inSidePanel(b) && !b.disabled && !b.hasAttribute?.('disabled') && ga(b, 'aria-disabled') !== 'true' && typeof b.click === 'function');
+ }
 
-  function readPanePulseBarPct(cid, cv, win) {
-    if (!CID_GUID_RE.test(cid) || !cv) return null;
-    const urlMatch = String(win?.location?.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
-    const urlCid = urlMatch && urlMatch[1] ? urlMatch[1].toLowerCase() : '';
-    if (urlCid && urlCid !== cid) return null;
-    for (const bar of qa(cv, PULSE_BAR_SEL)) {
-      if (!bar || inSidePanel(bar)) continue;
-      const barCv = bar.closest?.('[data-testid="conversation-view"]');
-      if (barCv && barCv !== cv) continue;
-      const barAttrCid = String(ga(bar, 'data-cascade-id') || ga(bar, 'data-conversation-id') || ga(bar, 'data-ag-prism-cid') || '').trim().toLowerCase();
-      if (barAttrCid && barAttrCid !== cid) continue;
-      const telApi = win?.__agPrismTelemetry;
-      const telSnap = telApi?.getSnapshotForBar ? safe(() => telApi.getSnapshotForBar(bar)) : null;
-      const telCid = String(telSnap?.conversationId || telSnap?.cascadeId || telSnap?.speed?.conversationId || '').trim().toLowerCase();
-      if (telCid && telCid !== cid) continue;
-      if (telSnap && (telSnap.connection === 'local-estimate' || telSnap.source === 'local-estimate')) continue;
-      const cvAttrCid = String(ga(cv, 'data-cascade-id') || ga(cv?.closest?.('[data-cascade-id]'), 'data-cascade-id') || '').trim().toLowerCase();
-      if (!(barAttrCid === cid || telCid === cid || (!telApi && cvAttrCid === cid))) continue;
-      const pm = /(\d+(?:\.\d+)?)\s*%/.exec(bar.shadowRoot?.getElementById?.('context-percent')?.textContent || '');
-      if (pm) return Math.round(Number(pm[1]));
-    }
-    return null;
+ const isEditableTarget = (t) => A.isEditableTarget(t);
+ const isField = (ed) => { const t = String(ed?.tagName || '').toUpperCase(); return t === 'TEXTAREA' || t === 'INPUT'; };
+ const stripZw = (s) => String(s || '').replace(/\u200b/g, '').trim();
+
+ function readEditorText(ed) {
+  if (!ed) return '';
+  if (isField(ed)) return stripZw(ed.value);
+  const clone = safe(() => { const c = ed.cloneNode(true); for (const g of qa(c, S.GHOST)) g.remove(); return c; });
+  return stripZw(clone ? clone.textContent : ed.textContent);
+ }
+ function setEditorText(ed, text, win) {
+  const e = mkEv(win?.Event || (typeof Event === 'function' ? Event : null), 'input', { bubbles: true });
+  if (e) e.__agPcgOwn = true;
+  if (isField(ed)) ed.value = text; else ed.textContent = text;
+  if (e) ed.dispatchEvent?.(e);
+ }
+ const INS_CMD = 'CONTROLLED_TEXT_INSERTION_COMMAND';
+ const findLexEditor = (ed, win) => ed?.__lexicalEditor || scanFiber(ed, 10, (f) => { const c = f.memoizedProps?.editor || f.stateNode?.editor; return c?.dispatchCommand && (c._commands || c.__commands) ? c : null; }) || win?.__agPrismLexicalEditor || null;
+ function findLexCmds(lex) {
+  const m = lex?._commands || lex?.__commands;
+  if (!m) return {};
+  const out = {};
+  for (const k of (m.keys ? m.keys() : Array.isArray(m) ? m : Object.values(m))) {
+   const t = k?.type;
+   if (t === INS_CMD) out.ins = k;
+   else if (t === 'SELECT_ALL_COMMAND') out.sel = k;
+   else if (t === 'REMOVE_TEXT_COMMAND') out.rem = k;
   }
-
-  function findFiberCid(startEl) {
-    return safe(() => {
-      for (let domNode = startEl, depth = 0; domNode && depth < 4; domNode = domNode.parentElement, depth++) {
-        for (const propKey in domNode) {
-          if (propKey[0] !== '_' || !propKey.startsWith('__react') || !domNode[propKey]?.return) continue;
-          for (let fiber = domNode[propKey], hops = 0; fiber && hops < 24; fiber = fiber.return, hops++) {
-            const props = fiber.memoizedProps;
-            const val = props?.cascadeId || props?.conversationId || props?.activeConversationId;
-            if (typeof val === 'string' && CID_GUID_RE.test(val.trim())) return val.trim().toLowerCase();
-          }
-        }
-      }
-      return '';
-    }) || '';
+  if (!out.ins) out.mock = m.get ? m.get(INS_CMD) : m[INS_CMD];
+  return out;
+ }
+ const lexRun = (lex, fn) => safe(() => (lex.update ? lex.update(fn, { discrete: true }) : fn()));
+ function clearEditorText(ed, win) {
+  if (!ed) return;
+  const lex = findLexEditor(ed, win);
+  if (lex?.dispatchCommand) {
+   const c = findLexCmds(lex);
+   if (c.sel && c.rem) { lexRun(lex, () => { lex.dispatchCommand(c.sel, undefined); lex.dispatchCommand(c.rem, undefined); }); if (!readEditorText(ed)) return; }
   }
-
-  function detectCascadeIdHelper(findConvView, win) {
-    return safe(() => {
-      const cv = findConvView();
-      const cid = ga(cv, 'data-cascade-id') || ga(cv?.closest?.('[data-cascade-id]'), 'data-cascade-id') || '';
-      if (cid && CID_GUID_RE.test(cid.trim())) return cid.trim().toLowerCase();
-      const fiberCid = cv ? findFiberCid(cv) : '';
-      if (fiberCid) return fiberCid;
-      const m = String(win?.location?.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
-      return m && m[1] ? m[1].toLowerCase() : 'default-session';
-    }) || 'default-session';
+  setEditorText(ed, '', win);
+ }
+ function writeComposerSafe({ doc, win, readDraft, findComposer }, text, { allowEmptyOnly = true } = {}) {
+  if (allowEmptyOnly && readDraft().length > 0) return { ok: false, reason: 'draft-present' };
+  const ed = findComposer();
+  if (!ed) return { ok: false, reason: 'no-editor' };
+  const want = String(text || ''), need = stripZw(want), ok = () => readEditorText(ed) === need;
+  const fire = (n, type, init) => { const C = win?.[n], e = mkEv(typeof C === 'function' ? C : null, type, init); if (e) { e.__agPcgOwn = true; ed.dispatchEvent?.(e); } };
+  const done = (method) => ({ ok: true, editor: ed, method, reason: '' });
+  const lex = findLexEditor(ed, win);
+  if (lex?.dispatchCommand) {
+   const c = findLexCmds(lex);
+   if (c.ins) {
+    lexRun(lex, () => {
+     if (readEditorText(ed)) { if (c.sel && c.rem) { lex.dispatchCommand(c.sel, undefined); lex.dispatchCommand(c.rem, undefined); } else setEditorText(ed, '', win); }
+     if (want || !c.rem) lex.dispatchCommand(c.ins, want);
+    });
+   } else if (c.mock) {
+    safe(() => { if (readEditorText(ed)) setEditorText(ed, '', win); lex.dispatchCommand(c.mock, { text: want }); if (!ok()) lex.dispatchCommand(c.mock, want); });
+   }
+   if (ok()) return done('lexical');
   }
-
-  function hookHistoryNav(win, onRouteChange) {
-    const hist = win?.history;
-    if (!hist || (typeof hist.pushState !== 'function' && typeof hist.replaceState !== 'function')) return null;
-    const sym = Symbol.for('agPrism.historyHook');
-    let hook = win[sym];
-    const pStale = typeof hist.pushState !== 'function' || hist.pushState !== hook?.wrapPush;
-    const rStale = typeof hist.replaceState !== 'function' || hist.replaceState !== hook?.wrapReplace;
-    if (!hook || (pStale && rStale)) {
-      const origPush = typeof hist.pushState === 'function' ? hist.pushState : null;
-      const origReplace = typeof hist.replaceState === 'function' ? hist.replaceState : null;
-      hook = { origPush, origReplace, wrapPush: null, wrapReplace: null, listeners: new Set() };
-      const emit = () => { for (const fn of Array.from(hook.listeners)) safe(fn); };
-      try {
-        if (origPush) {
-          hook.wrapPush = function () { const r = origPush.apply(this, arguments); emit(); return r; };
-          hist.pushState = hook.wrapPush;
-        }
-        if (origReplace) {
-          hook.wrapReplace = function () { const r = origReplace.apply(this, arguments); emit(); return r; };
-          hist.replaceState = hook.wrapReplace;
-        }
-      } catch {
-        return null;
-      }
-      win[sym] = hook;
-    }
-    hook.listeners.add(onRouteChange);
-    return () => {
-      hook.listeners.delete(onRouteChange);
-      if (!hook.listeners.size) {
-        safe(() => {
-          if (hook.origPush && hist.pushState === hook.wrapPush) hist.pushState = hook.origPush;
-          if (hook.origReplace && hist.replaceState === hook.wrapReplace) hist.replaceState = hook.origReplace;
-        });
-        if (win[sym] === hook) delete win[sym];
-      }
-    };
-  }
-
-  function writeComposer({ doc, win, readDraft, findComposer }, text, { allowEmptyOnly = true } = {}) {
-    if (allowEmptyOnly && readDraft().length > 0) return { ok: false, reason: 'draft-present' };
-    const ed = findComposer();
-    if (!ed) return { ok: false, reason: 'no-editor' };
-    try {
-      try { ed.focus?.({ preventScroll: true }); } catch { ed.focus?.(); }
-      const tag = String(ed.tagName || '').toUpperCase();
-      if (tag === 'TEXTAREA' || tag === 'INPUT') {
-        ed.value = text;
-        ed.dispatchEvent?.(new (win.Event || Event)('input', { bubbles: true }));
-      } else {
-        safe(() => {
-          const sel = win?.getSelection?.() || doc?.getSelection?.();
-          if (sel?.removeAllRanges && doc?.createRange) {
-            const range = doc.createRange();
-            range.selectNodeContents(ed); range.collapse(false);
-            sel.removeAllRanges(); sel.addRange(range);
-          }
-        });
-        if (!(typeof doc.execCommand === 'function' && doc.execCommand('insertText', false, text))) {
-          ed.textContent = text;
-          ed.dispatchEvent?.(new (win.Event || Event)('input', { bubbles: true }));
-        }
-      }
-      return { ok: true, editor: ed };
-    } catch { return { ok: false, reason: 'insert-failed' }; }
-  }
-
-  function findSlashCompactTarget(doc) {
-    for (const el of qa(doc, '[id^="typeahead-item-"][role="option"], [role="option"], [data-testid*="command-item"]')) {
-      if (!el || ga(el, 'aria-disabled') === 'true' || q(el, '[data-testid="menu-category-row"], [aria-disabled="true"]')) continue;
-      const id = String(ga(el, 'id') || ''), tid = String(ga(el, 'data-testid') || '').toLowerCase();
-      if (!(id.startsWith('typeahead-item-') || tid.includes('command-item') || el.closest?.('[role="listbox"], [data-testid*="slash"], [data-testid*="typeahead"]'))) continue;
-      const lbl = q(el, '[data-testid="menu-option-label"]');
-      if (lbl) {
-        const lv = String(lbl.textContent || '').trim().toLowerCase();
-        if (lv === 'compact' || lv === '/compact') return { opt: el, clickTarget: lbl };
-        continue;
-      }
-      if (/(?:^|\s)\/compact(?:\s|$)|^compact(?:\s|$)/.test(String(el.textContent || ga(el, 'data-value') || '').trim().toLowerCase())) {
-        return { opt: el, clickTarget: el };
-      }
-    }
-    return null;
-  }
-
-  function clickSendBtn(ed, isClickable) {
-    const box = ed?.closest?.('[data-testid="agent-input-box"], .surface-composer-card') || ed?.closest?.('form') || null;
-    if (!box) return false;
-    for (const sel of ['[data-testid="input-send-button"]', '[data-testid="send-button"]', 'button[aria-label*="Send" i]', 'button[type="submit"]']) {
-      const btn = qa(box, sel).find(isClickable);
-      if (btn) { btn.click(); return true; }
-    }
-    return false;
-  }
-
-  function buildCleanBriefHelper({ lang, doc, win, findConvView }, focusText = '') {
-    const idx = resolveLocaleIdx(lang, doc, win), cv = findConvView() || doc;
-    const uNodes = qa(cv, '[data-testid="user-message-bubble"]');
-    const aNodes = qa(cv, '[data-testid="planner-response-text"], [data-testid="agent-response"]');
-    const g = redactText(uNodes[0]?.textContent || '').slice(0, 260);
-    const lu = uNodes.length > 1 ? redactText(uNodes[uNodes.length - 1]?.textContent || '').slice(0, 220) : '';
-    const la = redactText(aNodes[aNodes.length - 1]?.textContent || '').slice(0, 380);
-    const lines = [tCopy('briefHead', idx)];
-    if (g) lines.push(`- ${tCopy('briefGoal', idx)}: ${g}`);
-    if (lu) lines.push(`- ${tCopy('briefLatest', idx)}: ${lu}`);
-    if (la) lines.push(`- ${tCopy('briefLatest', idx)}: ${la}`);
-    if (focusText) lines.push(`- ${tCopy('briefNext', idx)}: ${redactText(focusText).slice(0, 220)}`);
-    lines.push('', tCopy('briefTail', idx));
-    return lines.join('\n').slice(0, 1200);
-  }
-
-  function findNewConvTriggerHelper(doc, win) {
-    return safe(() => {
-      const pm = /[?&]project=([^&#]+)/.exec(String(win?.location?.search || '')), pid = pm ? decodeURIComponent(pm[1]) : '';
-      const links = qa(doc, 'a[href]').filter(isClickable);
-      if (pid) {
-        const ex = links.find((a) => { const h = String(ga(a, 'href') || ''); return h === `/?project=${pid}` || h.endsWith(`/?project=${pid}`); });
-        if (ex) return ex;
-      }
-      for (const sel of ['[data-testid="new-conversation-button"]', '[data-testid="app-icon-new-conversation-button"]']) {
-        const hit = qa(doc, sel).find(isClickable);
-        if (hit) return hit;
-      }
-      const ariaHit = qa(doc, 'button[aria-label]').find((b) => isClickable(b) && /new\s+(?:conversation|chat)/i.test(String(ga(b, 'aria-label') || '')));
-      if (ariaHit) return ariaHit;
-      return links.find((a) => String(ga(a, 'href') || '') === '/') || null;
-    }) || null;
-  }
-
-  const api = Object.freeze({
-    CARD_CSS, BANNER_CSS, THRESHOLDS, SCROLL_NAV_KEYS, FALLBACK_COPY,
-    DIFF_SKIP_SEL, APPROVAL_CONTAINER_SEL, APPROVAL_BTN_SEL, DIALOG_SKIP_SEL, STREAM_INDICATOR_SEL, PULSE_BAR_SEL,
-    inSidePanel, isNodeVisible, isClickable, readPanePulseBarPct, buildCleanBriefHelper, findNewConvTriggerHelper,
-    resolveLocaleIdx, tCopy, markNoTranslate, redactText, parseClearCommand,
-    findProtoDesc, isEditableTarget, engageScrollShield, renderCountdownBanner, renderCardSection,
-    findFiberCid, detectCascadeIdHelper, hookHistoryNav, writeComposer, findSlashCompactTarget, clickSendBtn,
+  const dt = safe(() => { const d = new win.DataTransfer(); d.setData('text/plain', want); return d; });
+  fire('ClipboardEvent', 'paste', { bubbles: true, cancelable: true, clipboardData: dt || undefined });
+  if (!ok()) fire('InputEvent', 'beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: want });
+  if (ok()) return done('paste');
+  try { ed.focus?.({ preventScroll: true }); } catch { safe(() => ed.focus?.()); }
+  const act = doc?.activeElement;
+  if (!(act === undefined || act === ed || Boolean(ed.contains?.(act)))) return { ok: false, reason: 'focus-blocked', editor: ed, method: 'focus' };
+  const sel = win?.getSelection?.() || doc?.getSelection?.();
+  safe(() => {
+   if (!sel?.removeAllRanges || !doc?.createRange) return;
+   const range = doc.createRange();
+   range.selectNodeContents(ed); range.collapse(false);
+   sel.removeAllRanges(); sel.addRange(range);
   });
-  G.__agPrismContextGuardShield = api;
-  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismContextGuardShield = api;
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (!(typeof doc?.execCommand === 'function' && doc.execCommand('insertText', false, want))) setEditorText(ed, want, win);
+  return ok() ? done('focus') : { ok: false, reason: 'focus-blocked', editor: ed, method: 'none' };
+ }
+ const writeComposer = (ctx, text, opts) => writeComposerSafe(ctx, text, opts).ok;
+
+ function findSlashCompactTarget(doc) {
+  for (const el of qa(doc, S.SLASH_OPT)) {
+   if (!el || ga(el, 'aria-disabled') === 'true' || q(el, '[data-testid="menu-category-row"],[aria-disabled="true"]')) continue;
+   const id = String(ga(el, 'id') || ''), tid = String(ga(el, 'data-testid') || '').toLowerCase();
+   if (!(id.startsWith('typeahead-item-') || tid.includes('command-item') || el.closest?.('[role="listbox"],[data-testid*="slash"],[data-testid*="typeahead"]'))) continue;
+   const lbl = q(el, '[data-testid="menu-option-label"]');
+   if (lbl) {
+    const lv = String(lbl.textContent || '').trim().toLowerCase();
+    if (lv === 'compact' || lv === '/compact') return { opt: el, clickTarget: lbl };
+    continue;
+   }
+   if (/(?:^|\s)\/compact(?:\s|$)|^compact(?:\s|$)/.test(String(el.textContent || ga(el, 'data-value') || '').trim().toLowerCase())) return { opt: el, clickTarget: el };
+  }
+  return null;
+ }
+
+ function clickSendBtn(ed, isClickableFn) {
+  const box = ed?.closest?.(S.COMPOSER) || ed?.closest?.('form');
+  if (!box) return false;
+  for (const sel of S.SEND_BTN.split(',')) {
+   const btn = qa(box, sel).find(isClickableFn || isClickable);
+   if (btn) { btn.click(); return true; }
+  }
+  return false;
+ }
+
+ function pressEnterOnEditor(ed, win) {
+  const KE = win?.KeyboardEvent || (typeof KeyboardEvent === 'function' ? KeyboardEvent : null);
+  if (!ed?.dispatchEvent) return false;
+  let sent = false;
+  for (const type of ['keydown', 'keypress', 'keyup']) {
+   const e = mkEv(KE, type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+   if (e) { ed.dispatchEvent(e); sent = true; }
+  }
+  return sent;
+ }
+
+ function submitCompactCommand({ doc, win, editor, pane = null, isValid, checkConfirm, schedule, pollMs, delayMs, confirmMs = 60, skipSlash = false, onDone }) {
+  const confirmSend = (bn) => {
+   const accepted = () => !readEditorText(editor) || isStreaming(doc) || detectHostCompacting(doc, pane) || noticeCount(pane, doc) > bn;
+   if (accepted()) { onDone(''); return true; }
+   let checks = 0;
+   const pollConfirm = () => {
+    const st = checkConfirm ? checkConfirm() : '';
+    if (st === 'aborted') { onDone(st); return; }
+    if (accepted()) { onDone(''); return; }
+    if (st) { onDone(st); return; }
+    if (++checks < 2) schedule(pollConfirm, confirmMs); else onDone('no-send-btn');
+   };
+   schedule(pollConfirm, confirmMs);
+   return false;
+  };
+  const send = (enterOk) => {
+   if (!isValid()) { onDone('aborted'); return 'aborted'; }
+   const bn = noticeCount(pane, doc);
+   if (!clickSendBtn(editor) && (!enterOk || !pressEnterOnEditor(editor, win))) { onDone('no-send-btn'); return 'no-send-btn'; }
+   return confirmSend(bn) ? '' : 'pending';
+  };
+  if (skipSlash) {
+   const r = send(false);
+   return r === '' ? { ok: true, submitted: true } : r === 'pending' ? { ok: true, pendingConfirm: true } : { ok: false, reason: r };
+  }
+  const fin = () => { const r = send(true); return r === '' || r === 'pending'; };
+  const pick = (t) => {
+   if (!isValid()) { onDone('aborted'); return false; }
+   safe(() => t.clickTarget.click());
+   if (delayMs === 0) return fin();
+   schedule(fin, delayMs);
+   return true;
+  };
+  const imm = findSlashCompactTarget(doc);
+  if (imm) return pick(imm) ? { ok: true, submitted: true } : { ok: false, reason: 'no-send-btn' };
+  let tries = 0;
+  const t0 = Date.now();
+  const poll = () => {
+   if (!isValid()) { onDone('aborted'); return; }
+   const hit = findSlashCompactTarget(doc);
+   if (hit) { pick(hit); return; }
+   if (++tries < 8 && Date.now() - t0 < pollMs * 8) schedule(poll, pollMs); else onDone('slash-timeout');
+  };
+  schedule(poll, pollMs);
+  return { ok: true, pendingSlashOption: true };
+ }
+
+ function copyTextToClipboard(doc, win, text) {
+  try {
+   const cb = win?.navigator?.clipboard;
+   if (cb?.writeText) { const p = cb.writeText(text); return p?.then ? p.then(() => true, () => false) : Promise.resolve(true); }
+   const ta = doc?.createElement?.('textarea');
+   if (!ta) return Promise.resolve(false);
+   ta.value = String(text || '');
+   safe(() => { doc.body?.appendChild?.(ta); ta.select?.(); doc.execCommand?.('copy'); ta.remove?.(); });
+   return Promise.resolve(true);
+  } catch { return Promise.resolve(false); }
+ }
+
+ function readDraftState(ed, convView) {
+  const scope = convView || ed?.closest?.(S.CONV) || null;
+  const has = (sel) => qa(scope || ed, sel).some((el) => !inSidePanel(el) && isNodeVisible(el));
+  return { text: readEditorText(ed), attachment: has(S.ATTACH), voice: has(S.VOICE), queued: has(S.QUEUED) };
+ }
+
+ function findNewConvTriggerHelper(doc, win) {
+  return safe(() => {
+   const pm = /[?&]project=([^&#]+)/.exec(String(win?.location?.search || '')), pid = pm ? decodeURIComponent(pm[1]) : '';
+   const links = qa(doc, 'a[href]').filter(isClickable);
+   const hit = (sel) => qa(doc, sel).find(isClickable);
+   if (pid) {
+    const ex = links.find((a) => { const h = String(ga(a, 'href') || ''); return h === `/?project=${pid}` || h.endsWith(`/?project=${pid}`); });
+    if (ex) return ex;
+   }
+   return hit('[data-testid="new-conversation-button"]') || hit('[data-testid="app-icon-new-conversation-button"]') ||
+    qa(doc, 'button[aria-label]').find((b) => isClickable(b) && /new\s+(?:conversation|chat)/i.test(String(ga(b, 'aria-label') || ''))) ||
+    links.find((a) => String(ga(a, 'href') || '') === '/') || null;
+  }) || null;
+ }
+
+ function measureAnchor(doc, findConvView) {
+  const scope = findConvView?.() || doc;
+  const card = q(scope, '.surface-composer-card') || q(scope, '[data-testid="agent-input-box"]');
+  const r = card && typeof card.getBoundingClientRect === 'function' ? safe(() => card.getBoundingClientRect()) : null;
+  if (!r || !(r.width > 0) || !(r.height > 0)) return null;
+  let top = r.top;
+  for (const el of qa(scope, S.QUEUED)) {
+   if (!isNodeVisible(el)) continue;
+   const er = safe(() => el.getBoundingClientRect());
+   if (er && er.height > 0 && er.top < top && er.bottom > r.top - 200) top = Math.min(top, er.top);
+  }
+  return { left: r.left, top, width: r.width, bottom: r.bottom };
+ }
+
+ function applyAnchor(el, a, gapPx, exact) {
+  if (!el?.style || !a) return false;
+  const h = Math.round(el.offsetHeight || 0);
+  const w = exact ? a.width : Math.min(A.MAX_WIDTH_PX || 640, Math.max(216, a.width));
+  const x = exact ? a.left : Math.max(8, Math.round(a.left + (a.width - w) / 2)), y = Math.max(8, Math.round(a.top - gapPx - h));
+  const key = `${x}|${y}|${w}`;
+  if (el.__agPcgAnchor === key) return false;
+  el.__agPcgAnchor = key;
+  el.style.transform = `translate3d(${x}px,${y}px,0)`;
+  el.style.width = `${w}px`;
+  return true;
+ }
+
+ const CHIP_KEYS = [['goal', 'briefGoal'], ['decisions', 'secDec'], ['files', 'secFiles'], ['next', 'briefNext']];
+ const OWNED = { 'data-ag-prism-cg-owned': '1', 'data-prism-ignore': '1' };
+ const CARD_SPEC = (doc) => ['section', 'ag-pcg-sec', { 'data-testid': 'ag-prism-context-guard-sec' }, null, [
+  ['div', 'ag-pcg-hd', null, null, [['span', 'ag-pcg-lbl', { 'data-ag-pcg-k': 'title' }], ['span', 'ag-pcg-st', { 'data-ag-pcg-status': '1' }, null, null, 'st']]],
+  ...segPair(doc),
+  ['div', 'ag-pcg-acts', null, null, [['button', 'ag-pcg-btn ag-pcg-p', { 'data-ag-pcg-act': 'compact-now', 'data-ag-pcg-k': 'compactNowBtn' }], actBtn('clear', 'clearBtn', 'ag-pcg-clr')]],
+ ]];
+ const PILL_SPEC = (doc) => ['div', 'ag-pcg-pill', { ...OWNED, role: 'status', 'aria-live': 'polite' }, null, [
+  ['div', 'ag-pcg-pill-row', null, null, [
+   ['span', 'ag-pcg-dot'], ['span', 'ag-pcg-pill-msg', null, null, null, 'msg'],
+   ['span', 'ag-pcg-tag', null, null, null, 'tag'], ['span', 'ag-pcg-pct', null, null, null, 'pct'],
+   ['span', 'ag-pcg-pill-acts', null, null, null, 'acts'],
+  ], 'row'],
+  ['div', 'ag-pcg-bar', null, null, [['i', null, null, null, null, 'fill']]],
+  ['div', 'ag-pcg-pill-why', null, null, [['div', 'ag-pcg-why-r', null, null, null, 'whyR'], ['div', 'ag-pcg-why-r', null, 'errSafeHint']]],
+  ['div', 'ag-pcg-pill-opts', null, null, segPair(doc)],
+ ]];
+ const DRAWER_SPEC = () => ['div', 'ag-pcg-drw', { ...OWNED, 'data-testid': 'ag-prism-cg-brief-drawer', role: 'dialog', 'aria-modal': 'false' }, null, [
+  ['div', 'ag-pcg-drw-hd', null, null, [['span', 'ag-pcg-drw-ttl', null, 'drawerTitle']]],
+  ['div', 'ag-pcg-drw-chips', null, null, CHIP_KEYS.map(([k, key]) => ['button', 'ag-pcg-chip', { 'data-ag-pcg-act': `chip:${k}`, 'data-ag-pcg-k': key, 'aria-pressed': 'true' }])],
+  ['input', 'ag-pcg-drw-in', { 'data-testid': 'ag-prism-cg-brief-focus', type: 'text', 'data-ag-pcg-ph': 'focusPh' }, null, null, 'in'],
+  ['textarea', 'ag-pcg-drw-ta', { 'data-testid': 'ag-prism-cg-brief-text' }, null, null, 'ta'],
+  ['div', 'ag-pcg-drw-ft', null, null, [
+   ['span', 'ag-pcg-drw-cnt', null, null, null, 'cnt'],
+   ['span', 'ag-pcg-drw-btns', null, null, [actBtn('drawer-cancel', 'cancelBtn'), actBtn('drawer-copy', 'copyBtn'), ['button', 'ag-pcg-btn ag-pcg-p', { 'data-ag-pcg-act': 'drawer-go', 'data-ag-pcg-k': 'applyBtn' }]]],
+  ]],
+ ]];
+
+ function mountSurface(doc, parent, cur, id, css, spec, onAct, extra) {
+  const style = mountStyle(doc, parent, cur.style, id, css);
+  if (!cur.el || cur.el.parentNode !== parent) {
+   cur.el?.remove?.();
+   cur.slots = {};
+   cur.el = markNoTranslate(build(doc, spec, cur.slots));
+   parent.appendChild(cur.el);
+   wire(cur.el, onAct);
+   if (extra) extra(cur.el, cur.slots);
+  }
+  return { el: cur.el, slots: cur.slots || {}, style };
+ }
+
+ function renderCardSection(ctx) {
+  const { doc, win, cfg, state, isDestroyed, getPulseHost, detachCardSection, onAct, getStatus } = ctx;
+  if (isDestroyed() || !cfg.enabled || !doc) { detachCardSection(); return false; }
+  const sr = getPulseHost()?.shadowRoot || null, card = sr?.getElementById?.('context-card') || q(sr, '#context-card');
+  if (!sr || !card) return false;
+  const idx = resolveLocaleIdx(cfg.lang, doc, win);
+  const cur = { el: state.cardSectionEl, slots: state.cardSlots, style: state.cardStyleEl };
+  if (state.activeCardRoot !== sr || !cur.style || cur.style.isConnected === false) {
+   detachCardSection(); state.activeCardRoot = sr;
+   cur.style = state.cardStyleEl = markNoTranslate(makeEl(doc, 'style', null, null, A.CARD_CSS));
+   sr.appendChild(cur.style);
+  }
+  const { slots } = mountSurface(doc, card, cur, null, '', CARD_SPEC(doc), onAct);
+  const root = state.cardSectionEl = cur.el;
+  state.cardSlots = cur.slots;
+  const note = sr.getElementById?.('context-note') || q(sr, '#context-note');
+  if (note && note.parentNode === card && root.parentNode !== card) card.insertBefore(root, note);
+  relabel(root, idx);
+  const status = typeof getStatus === 'function' ? getStatus() : null;
+  if (status) {
+   setTxt(slots.st, tCopy(status.labelKey || STATE_KEY[status.state] || 'off', idx));
+   sa(slots.st, 'data-tone', status.tone || '');
+   sa(slots.st, 'data-state', status.state || '');
+  }
+  syncSeg(root, idx, cfg);
+  const lblEl = q(root, '.ag-pcg-lbl');
+  if (lblEl) lblEl.title = tCopy('titleTip', idx);
+  return true;
+ }
+
+ const STATE_KEY = { queued: 'queuedMsg', countdown: 'queuedMsg', compacting: 'compactingMsg', result: 'doneMsg', fallback: 'fallbackMsg', confirm: 'modeConfirm', snoozed: 'snoozeBtn', off: 'off', idle: 'off' };
+ const PILL_ACTS = {
+  queued: [['handover', 'handoverBtn'], ['snooze-countdown', 'laterBtn'], ['cancel-countdown', 'cancelBtn']],
+  countdown: [['cancel-countdown', 'cancelBtn'], ['snooze-countdown', 'snoozeBtn'], ['compact-now', 'compactNowBtn', 1]],
+  fallback: [['retry', 'retryBtn', 1], ['copy-cmd', 'copyBtn'], ['handover', 'handoverBtn'], ['why', 'whyBtn']],
+  confirm: [['compact-now', 'compactNowBtn', 1], ['handover', 'handoverBtn'], ['dismiss', 'cancelBtn']],
+ };
+ const WHY_KEYS = { 'focus-blocked': 'errFocus', 'slash-timeout': 'errSlash', 'no-send-btn': 'errSend', 'verify-timeout': 'errVerify' };
+
+ // 统一胶囊渲染器：6 态 + 倒计时 + 齿轮内联微切换，全部走同一套 DOM / CSS
+ function renderPill(ctx) {
+  const { doc, win, cfg, ui, pill, cdState, nowFn, calm, whyOpen, optsOpen, onAct, onAnchor, pct } = ctx;
+  const st = cdState ? 'countdown' : pill?.state;
+  if (!st || !doc || !cfg.enabled) {
+   if (ui.pillEl) { safe(() => ui.pillEl.remove()); ui.pillEl = null; }
+   return;
+  }
+  const parent = overlayParent(doc);
+  if (!parent) return;
+  const idx = resolveLocaleIdx(cfg.lang, doc, win);
+  if (!ui.pillEl || ui.pillEl.parentNode !== parent) ui.pillSlots = null;
+  const cur = { el: ui.pillEl, slots: ui.pillSlots, style: ui.pillStyleEl };
+  const { slots, style } = mountSurface(doc, parent, cur, STYLE_ID, A.BANNER_CSS, PILL_SPEC(doc), onAct, (el, sl) => {
+   sl.row.addEventListener('mouseenter', () => onAct('hover-in'));
+   sl.row.addEventListener('mouseleave', () => onAct('hover-out'));
+  });
+  const box = ui.pillEl = cur.el;
+  ui.pillSlots = cur.slots;
+  ui.pillStyleEl = style;
+  sa(box, 'data-testid', st === 'countdown' ? 'ag-prism-context-guard-countdown' : 'ag-prism-context-guard-pill');
+  sa(box, 'data-state', st);
+  sa(box, 'data-why', st === 'fallback' && whyOpen ? '1' : '0');
+  sa(box, 'data-opts', optsOpen ? '1' : '0');
+  sa(box, 'data-fade', pill?.fading ? '1' : '0');
+  const head = Number.isFinite(pct) ? `${tCopy('countdownPrefix', idx)} ${pct}% · ` : '';
+  const resultText = () => `${tCopy('doneMsg', idx)} · ${pill.beforePct}% → ${Math.round(pill.shownPct ?? pill.afterPct)}%`;
+  const leftMs = st === 'countdown' ? Math.max(0, cdState.dueAtMs - nowFn()) : 0;
+  if (st === 'result') setTxt(slots.msg, resultText());
+  else if (st === 'countdown') setTxt(slots.msg, `${head}${Math.ceil(leftMs / 1000)}${tCopy('countdownSuffix', idx)}`);
+  else setTxt(slots.msg, head + tCopy(STATE_KEY[st] || 'off', idx));
+  slots.fill.style.width = st === 'countdown' ? `${Math.min(100, (leftMs / Math.max(1, cdState.totalMs || 8000)) * 100)}%` : '0';
+  setTxt(slots.pct, st === 'compacting' && Number.isFinite(pct) ? `${pct}%` : '');
+  setTxt(slots.tag, st === 'result' ? `${tCopy('freedTag', idx)} ${Math.max(0, pill.beforePct - pill.afterPct)}%` : '');
+  if (st === 'result' && calm && pill.shownPct !== pill.afterPct && win?.requestAnimationFrame && !ui.numRaf) {
+   const t0 = nowFn(), from = pill.beforePct, to = pill.afterPct;
+   const step = () => {
+    if (pill.state !== 'result' || !ui.pillEl) { ui.numRaf = 0; return; }
+    const k = Math.min(1, (nowFn() - t0) / (A.NUMFLOW_MS || 280));
+    pill.shownPct = from + (to - from) * (1 - Math.pow(1 - k, 3));
+    setTxt(slots.msg, resultText());
+    ui.numRaf = k < 1 ? win.requestAnimationFrame(step) : 0;
+   };
+   ui.numRaf = win.requestAnimationFrame(step);
+  }
+  const want = PILL_ACTS[st] || [], key = want.map((w) => w[0]).join(',');
+  if (slots.acts.__agKey !== key) {
+   slots.acts.__agKey = key;
+   clearKids(slots.acts);
+   for (const [act, labelKey, pri] of want) slots.acts.appendChild(mkBtn(doc, pri ? 'ag-pcg-btn ag-pcg-p' : 'ag-pcg-btn', '', { 'data-ag-pcg-act': act, 'data-ag-pcg-k': labelKey }, () => onAct(act)));
+   slots.acts.appendChild(mkBtn(doc, 'ag-pcg-btn', '⚙', { 'data-ag-pcg-act': 'gear', 'aria-label': tCopy('prefsTip', idx), title: tCopy('prefsTip', idx) }, () => onAct('gear')));
+  }
+  relabel(box, idx);
+  setTxt(slots.whyR, tCopy(WHY_KEYS[pill?.reason] || 'errSend', idx));
+  syncSeg(box, idx, cfg);
+  if (onAnchor) onAnchor();
+ }
+
+ function renderBriefDrawer(ctx) {
+  const { doc, win, cfg, ui, st, buildText, onClose, onApply, onAnchor } = ctx;
+  const parent = overlayParent(doc);
+  if (!parent || !doc) return false;
+  const idx = resolveLocaleIdx(cfg.lang, doc, win), maxLen = A.MAX_BRIEF || 2200;
+  if (!ui.drawerEl || ui.drawerEl.parentNode !== parent) ui.drawerSlots = null;
+  const cur = { el: ui.drawerEl, slots: ui.drawerSlots, style: null };
+  const count = () => { if (ui.drawerCntEl && ui.drawerTaEl) ui.drawerCntEl.textContent = `${ui.drawerTaEl.value.length}/${maxLen}`; };
+  ui._drawerRefresh = () => { if (st.edited || !ui.drawerTaEl) return; ui.drawerTaEl.value = buildText(st.sections, st.focus); count(); };
+  ui.pillStyleEl = mountStyle(doc, parent, ui.pillStyleEl, STYLE_ID, A.BANNER_CSS);
+  const { slots } = mountSurface(doc, parent, cur, null, '', DRAWER_SPEC(doc), (act) => {
+   if (act === 'drawer-cancel') { onClose(); return; }
+   if (act === 'drawer-copy') {
+    const clean = redactText(slots.ta.value, true);
+    slots.ta.value = clean; count();
+    void copyTextToClipboard(doc, win, clean);
+    return;
+   }
+   if (act === 'drawer-go') { onApply(redactText(slots.ta.value, true)); return; }
+   const key = act.slice(5);
+   st.sections[key] = st.sections[key] === false;
+   sa(q(cur.el, `[data-ag-pcg-act="chip:${key}"]`), 'aria-pressed', String(st.sections[key]));
+   ui._drawerRefresh?.();
+  }, (_el, sl) => {
+   sl.in.addEventListener('input', () => { st.focus = sl.in.value; st.edited = false; ui._drawerRefresh?.(); });
+   sl.ta.addEventListener('input', () => { st.edited = true; count(); });
+  });
+  relabel(cur.el, idx);
+  slots.in.value = st.focus;
+  Object.assign(ui, { drawerEl: cur.el, drawerSlots: cur.slots, drawerTaEl: slots.ta, drawerInEl: slots.in, drawerCntEl: slots.cnt });
+  ui._drawerRefresh();
+  if (onAnchor) onAnchor();
+  safe(() => slots.ta.focus?.({ preventScroll: true }));
+  return true;
+ }
+
+ const cleanupCg = (doc, ui) => {
+  safe(() => ui?.pillStyleEl?.remove?.());
+  if (ui) ui.pillStyleEl = null;
+  safe(() => doc?.getElementById?.(STYLE_ID)?.remove?.());
+  safe(() => { for (const n of qa(doc, '[data-ag-prism-cg-owned="1"]')) n.remove?.(); });
+ };
+
+ function mountBus(doc, win, bus, hooks) {
+  if (!bus || typeof bus.subscribe !== 'function') return null;
+  return bus.subscribe('context-guard', (recs) => {
+   if (hooks.isSleep()) return;
+   if (Array.isArray(recs) && recs.some((m) => m?.type === 'attributes' && m?.attributeName === 'data-cascade-id')) { hooks.onRoute(); return; }
+   hooks.onRender();
+   hooks.onGuard();
+  }, {
+   doc, win, priority: 'low', throttleMs: 120, ignoreEditor: true,
+   observeOptions: { childList: true, subtree: true, attributes: true, attributeFilter: ['data-cascade-id'] },
+   filter: (m) => {
+    if (hooks.isSleep()) return false;
+    if (m?.type === 'attributes') return m.attributeName === 'data-cascade-id';
+    if (m?.type !== 'childList') return false;
+    const hasCd = hooks.hasCd();
+    if (!hasCd && hooks.hasCard()) return false;
+    const tg = m.target;
+    if (tg && (tg.hasAttribute?.('data-ag-prism-cg-owned') || tg.closest?.('[data-ag-prism-cg-owned="1"]'))) return false;
+    return hasCd || !tg || !(typeof bus.isEditorChildListTarget === 'function' ? bus.isEditorChildListTarget(tg) : isEditableTarget(tg));
+   },
+  });
+ }
+
+ function consumeBrief(storage, key, nowFn, expectedTxId, doc, win, composing, hasApprFn, writeFn) {
+  if (!storage) return false;
+  return Boolean(safe(() => {
+   const p = JSON.parse(storage.getItem(key) || 'null');
+   if (!p || (expectedTxId && p.txId !== expectedTxId)) return false;
+   if (!p.prompt || nowFn() - Number(p.at || 0) > 30000) { storage.removeItem(key); return false; }
+   const cv = findConvView(doc), st = cidState(cv, win), bubbles = countConvBubbles(cv || doc);
+   const curCid = st.cidMismatch ? (st.paneCid && st.paneCid !== p.fromCid && !bubbles ? st.paneCid : '') : (st.cid || 'default-session');
+   if (!curCid || (p.fromCid && p.fromCid !== 'default-session' && curCid === p.fromCid)) return false;
+   if (bubbles > 0) { if (curCid !== 'default-session' && curCid !== p.fromCid) storage.removeItem(key); return false; }
+   const ed = findComposer(doc);
+   if (!ed || (cv?.contains && !cv.contains(ed))) return false;
+   const ds = readDraftState(ed, cv);
+   if (ds.text || ds.attachment || ds.voice || ds.queued || composing || hasApprFn() || isStreaming(doc)) return false;
+   if (!writeFn(p.prompt, { allowEmptyOnly: true }).ok) return false;
+   storage.removeItem(key);
+   return true;
+  }));
+ }
+
+ function startCleanRestart(storage, key, doc, win, nowFn, txId, opts, mode, focus, promptOverride, onSchedule) {
+  const st = cidState(findConvView(doc), win), hadBubbles = countConvBubbles(doc) > 0;
+  const fromCid = st.cid || st.paneCid || st.urlCid || 'default-session';
+  const prompt = promptOverride !== null ? redactText(String(promptOverride), true) : (mode === 'blank' ? '' : buildCleanBriefHelper({ lang: opts.lang, doc, win, findConvView: () => findConvView(doc) }, focus));
+  if (typeof opts.onNav === 'function') opts.onNav({ fromCid, hadBubbles, mode, prompt });
+  else {
+   const trg = findNewConvTriggerHelper(doc, win);
+   if (trg?.click) trg.click();
+   else return { ok: false, reason: 'no-new-conv-link', prompt };
+  }
+  if (prompt && storage) {
+   safe(() => storage.setItem(key, JSON.stringify({ txId, fromCid, hadBubbles, expectBlank: true, prompt, at: nowFn() })));
+   onSchedule(txId);
+  }
+  return { ok: true, mode, prompt };
+ }
+
+ const api = Object.freeze({
+  CARD_CSS: A.CARD_CSS, BANNER_CSS: A.BANNER_CSS, THRESHOLDS, MODES, SCROLL_NAV_KEYS, STATE_KEY,
+  inSidePanel, readPanePulseBarPct: A.readPanePulseBarPct, buildCleanBriefHelper, resolveLocaleIdx, tCopy, markNoTranslate,
+  redactText, parseClearCommand: A.parseClearCommand, clipAtBoundary: A.clipAtBoundary, findProtoDesc: A.findProtoDesc, isEditableTarget, engageScrollShield: A.engageScrollShield,
+  renderCardSection, findFiberCid, cidState, detectCascadeIdHelper, hookHistoryNav,
+  writeComposer, writeComposerSafe, readEditorText, clickSendBtn, readDraftState,
+  extractStructuredBrief: A.extractStructuredBrief, measureAnchor, applyAnchor, mkBtn, setTxt, makeEl,
+  findConvView, getPulseHost, countConvBubbles, noticeCount, isStreaming, hasPendingApproval,
+  findComposer, clearEditorText, detectHostCompacting, sampleContextSnapshotHelper, submitCompactCommand,
+  copyTextToClipboard, renderPill, renderBriefDrawer, cleanupCg, mountBus, consumeBrief, startCleanRestart,
+ });
+ G.__agPrismContextGuardShield = api;
+ if (typeof window !== 'undefined' && window && window !== G) window.__agPrismContextGuardShield = api;
+ if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
