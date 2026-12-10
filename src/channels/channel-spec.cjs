@@ -26,6 +26,8 @@ function resolveChannelLocaleSig(cfg) {
   if (lo.startsWith('fr')) return 'fr';
   if (lo.startsWith('de')) return 'de';
   if (lo.startsWith('tr') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+  if (lo === 'vi' || lo.startsWith('vi-')) return 'vi';
+  if (lo === 'pt' || lo === 'pt-br' || lo.startsWith('pt-')) return 'pt-BR';
   return 'en';
 }
 

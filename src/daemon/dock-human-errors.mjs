@@ -24,7 +24,9 @@ const CORE_ACTION_IDS = Object.freeze({
   "dlc_zip_too_large": "import-zip",
   "dlc_network_timeout": "open-proxy",
   "dlc_http_429": "retry",
-  "open_archive_dir_failed": "copy-archive-path"
+  "open_archive_dir_failed": "copy-archive-path",
+  "ffmpeg_not_found": "retry",
+  "we_not_found": "retry"
 });
 
 const ACTION_IDS = Object.freeze({ ...CORE_ACTION_IDS, ...ARCHIVE_ACTION_IDS });
@@ -58,6 +60,8 @@ const CORE_COPY = {
     ["Extension download timed out.","The remote server did not finish responding in time.","Check your network or proxy settings and retry."],
     ["Extension download rate-limited.","Too many requests were sent to the release host (HTTP 429).","Wait a moment and retry, or import an offline ZIP."],
     ["Could not open archive folder.","The system file manager failed to launch for the archive directory.","Copy the archive path and open it manually."],
+    ["FFmpeg executable is missing.","Local FFmpeg is required to render or capture Steam scene wallpapers.","Install FFmpeg (e.g. winget install Gyan.FFmpeg) and click Recheck."],
+    ["Wallpaper Engine is missing.","Steam Wallpaper Engine is required to launch or bake scene wallpapers.","Install Wallpaper Engine from Steam, launch it once, and click Recheck."],
   ],
   "zh-CN": [
     ["认证失败。","API 密钥无效或权限不足。","检查密钥和权限。"],
@@ -84,6 +88,8 @@ const CORE_COPY = {
     ["扩展下载超时。","远端服务器在规定时间内未完成响应。","请检查网络或代理设置后重试。"],
     ["扩展下载触发限流。","请求频率过高，远端返回 HTTP 429。","请稍后再试，或改为导入离线 ZIP 包。"],
     ["无法打开归档目录。","系统文件管理器未能打开该目录。","请复制归档路径后手动打开。"],
+    ["未检测到 FFmpeg。","渲染或采集 Steam 动态场景壁纸需要本机安装 FFmpeg。","请先安装 FFmpeg（如 winget install Gyan.FFmpeg）后点击重新检测。"],
+    ["未检测到 Wallpaper Engine。","启动或烘焙 Steam 动态场景壁纸需要本机安装 Wallpaper Engine。","请先在 Steam 安装并至少启动一次 Wallpaper Engine，再点击重新检测。"],
   ],
   "zh-TW": [
     ["驗證失敗。","API 金鑰無效或權限不足。","檢查金鑰與權限。"],
@@ -110,6 +116,8 @@ const CORE_COPY = {
     ["擴充套件下載逾時。","遠端伺服器未在時限內完成回應。","請檢查網路或代理設定後再試。"],
     ["擴充套件下載遭限流。","請求過於頻繁，遠端傳回 HTTP 429。","請稍候再試，或改為匯入離線 ZIP 套件。"],
     ["無法開啟封存目錄。","系統檔案管理員無法開啟該目錄。","請複製封存路徑後手動開啟。"],
+    ["未偵測到 FFmpeg。","算繪或擷取 Steam 動態場景桌布需要本機安裝 FFmpeg。","請先安裝 FFmpeg（例如 winget install Gyan.FFmpeg）後點選重新偵測。"],
+    ["未偵測到 Wallpaper Engine。","啟動或烘焙 Steam 動態場景桌布需要本機安裝 Wallpaper Engine。","請先在 Steam 安裝並至少啟動一次 Wallpaper Engine，再點選重新偵測。"],
   ],
   "ja": [
     ["認証に失敗しました。","API キーが無効か、権限が不足しています。","キーと権限を確認してください。"],
@@ -136,6 +144,8 @@ const CORE_COPY = {
     ["拡張機能のダウンロードがタイムアウトしました。","リモートサーバーから時間内に応答が完了しませんでした。","ネットワークやプロキシ設定を確認して再試行してください。"],
     ["拡張機能のダウンロードが制限されました。","リクエストが集中し HTTP 429 が返されました。","しばらく待って再試行するか、オフライン ZIP をインポートしてください。"],
     ["アーカイブフォルダーを開けませんでした。","システムのファイルマネージャーを起動できませんでした。","アーカイブのパスをコピーして手動で開いてください。"],
+    ["FFmpeg が見つかりません。","Steam シーン壁紙の描画やキャプチャにはローカルの FFmpeg が必要です。","FFmpeg をインストール（例: winget install Gyan.FFmpeg）してから再確認してください。"],
+    ["Wallpaper Engine が見つかりません。","Steam シーン壁紙の起動やベイクには Wallpaper Engine が必要です。","Steam から Wallpaper Engine をインストールして一度起動したあと再確認してください。"],
   ],
   "ko": [
     ["인증에 실패했습니다.","API 키가 잘못되었거나 권한이 부족합니다.","키와 권한을 확인하세요."],
@@ -162,6 +172,8 @@ const CORE_COPY = {
     ["확장 다운로드 시간이 초과되었습니다.","원격 서버가 제한 시간 내에 응답하지 않았습니다.","네트워크 또는 프록시 설정을 확인하고 다시 시도하세요."],
     ["확장 다운로드가 속도 제한에 걸렸습니다.","요청이 너무 많아 HTTP 429 응답을 받았습니다.","잠시 후 다시 시도하거나 오프라인 ZIP을 가져오세요."],
     ["아카이브 폴더를 열지 못했습니다.","시스템 파일 탐색기를 실행하지 못했습니다.","아카이브 경로를 복사해 직접 열어 주세요."],
+    ["FFmpeg를 찾을 수 없습니다.","Steam 씬 배경화면을 렌더링하거나 캡처하려면 로컬 FFmpeg가 필요합니다.","FFmpeg를 설치(예: winget install Gyan.FFmpeg)한 뒤 다시 확인하세요."],
+    ["Wallpaper Engine을 찾을 수 없습니다.","Steam 씬 배경화면을 실행하거나 베이크하려면 Wallpaper Engine이 필요합니다.","Steam에서 Wallpaper Engine을 설치하고 최소 한 번 실행한 뒤 다시 확인하세요."],
   ],
   "es": [
     ["Credenciales rechazadas.","La clave de API no es válida o le faltan permisos.","Revisa la clave y sus permisos."],
@@ -188,6 +200,8 @@ const CORE_COPY = {
     ["Tiempo agotado al descargar la extensión.","El servidor remoto no terminó de responder a tiempo.","Revisa la red o el proxy y vuelve a intentarlo."],
     ["Descarga de extensión limitada.","Se enviaron demasiadas solicitudes (HTTP 429).","Espera un momento y reintenta, o importa un ZIP local."],
     ["No se pudo abrir la carpeta de archivo.","El gestor de archivos del sistema no pudo abrir la ruta.","Copia la ruta de archivo y ábrela manualmente."],
+    ["No se encontró FFmpeg.","Se necesita FFmpeg local para renderizar o capturar escenas de Steam.","Instala FFmpeg (p. ej., winget install Gyan.FFmpeg) y pulsa Comprobar de nuevo."],
+    ["No se encontró Wallpaper Engine.","Se necesita Wallpaper Engine de Steam para iniciar o generar escenas.","Instala Wallpaper Engine desde Steam, ábrelo una vez y pulsa Comprobar de nuevo."],
   ],
   "fr": [
     ["Identifiants refusés.","La clé API est invalide ou les autorisations sont insuffisantes.","Vérifiez la clé et ses autorisations."],
@@ -214,6 +228,8 @@ const CORE_COPY = {
     ["Délai dépassé pour le téléchargement de l’extension.","Le serveur distant n’a pas répondu à temps.","Vérifiez le réseau ou le proxy puis réessayez."],
     ["Téléchargement d’extension limité.","Trop de requêtes ont été envoyées (HTTP 429).","Patientez un instant et réessayez, ou importez un ZIP local."],
     ["Impossible d’ouvrir le dossier d’archives.","Le gestionnaire de fichiers n’a pas pu s’ouvrir.","Copiez le chemin des archives et ouvrez-le manuellement."],
+    ["FFmpeg introuvable.","FFmpeg local est requis pour le rendu ou la capture des scènes Steam.","Installez FFmpeg (ex. : winget install Gyan.FFmpeg) puis cliquez sur Revérifier."],
+    ["Wallpaper Engine introuvable.","Wallpaper Engine de Steam est requis pour lancer ou précalculer les scènes.","Installez Wallpaper Engine via Steam, lancez-le une fois puis cliquez sur Revérifier."],
   ],
   "de": [
     ["Anmeldedaten abgelehnt.","Der API-Schlüssel ist ungültig oder hat zu wenige Berechtigungen.","Prüfen Sie den Schlüssel und seine Berechtigungen."],
@@ -240,6 +256,8 @@ const CORE_COPY = {
     ["Zeitlimit beim Download der Erweiterung überschritten.","Der Server hat nicht rechtzeitig geantwortet.","Prüfen Sie Netzwerk oder Proxy und versuchen Sie es erneut."],
     ["Download der Erweiterung gedrosselt.","Es wurden zu viele Anfragen gesendet (HTTP 429).","Warten Sie kurz und versuchen Sie es erneut oder importieren Sie ein Offline-ZIP."],
     ["Archivordner konnte nicht geöffnet werden.","Der Dateimanager des Systems ließ sich nicht starten.","Kopieren Sie den Archivpfad und öffnen Sie ihn manuell."],
+    ["FFmpeg nicht gefunden.","Für das Rendern oder Aufnehmen von Steam-Szenen ist lokales FFmpeg erforderlich.","Installieren Sie FFmpeg (z. B. winget install Gyan.FFmpeg) und klicken Sie auf Erneut prüfen."],
+    ["Wallpaper Engine nicht gefunden.","Steam Wallpaper Engine wird zum Starten oder Backen von Szenen benötigt.","Installieren Sie Wallpaper Engine über Steam, starten Sie es einmal und klicken Sie auf Erneut prüfen."],
   ],
   "tr": [
     ["Kimlik bilgileri reddedildi.","API anahtarı geçersiz veya izinleri yetersiz.","Anahtarı ve izinlerini kontrol edin."],
@@ -266,8 +284,21 @@ const CORE_COPY = {
     ["Uzantı indirmesi zaman aşımına uğradı.","Uzak sunucu zamanında yanıt veremedi.","Ağ veya proxy ayarlarını kontrol edip tekrar deneyin."],
     ["Uzantı indirmesi hız sınırına takıldı.","Çok fazla istek gönderildi (HTTP 429).","Biraz bekleyip tekrar deneyin veya çevrimdışı bir ZIP içe aktarın."],
     ["Arşiv klasörü açılamadı.","Sistem dosya yöneticisi arşiv dizinini açamadı.","Arşiv yolunu kopyalayıp el ile açın."],
+    ["FFmpeg bulunamadı.","Steam sahne duvar kağıtlarını işlemek veya yakalamak için yerel FFmpeg gerekir.","FFmpeg kurun (örn. winget install Gyan.FFmpeg) ve Yeniden Kontrol Et düğmesine tıklayın."],
+    ["Wallpaper Engine bulunamadı.","Sahne duvar kağıtlarını başlatmak veya hazırlamak için Steam Wallpaper Engine gerekir.","Steam'den Wallpaper Engine'i kurup bir kez çalıştırın ve Yeniden Kontrol Et'e tıklayın."],
   ],
 };
+
+const EXTRA_DEP_COPY = Object.freeze({
+  vi: {
+    ffmpeg_not_found: ["Chưa tìm thấy FFmpeg.", "Cần cài FFmpeg trên máy để kết xuất hoặc ghi hình cảnh Steam.", "Hãy cài đặt FFmpeg (ví dụ: winget install Gyan.FFmpeg) rồi nhấn Kiểm tra lại."],
+    we_not_found: ["Chưa tìm thấy Wallpaper Engine.", "Cần có Wallpaper Engine trên Steam để chạy hoặc dựng hình nền cảnh.", "Hãy cài đặt và mở Wallpaper Engine ít nhất một lần trên Steam rồi nhấn Kiểm tra lại."],
+  },
+  "pt-BR": {
+    ffmpeg_not_found: ["FFmpeg não encontrado.", "O FFmpeg local é necessário para renderizar ou capturar cenas do Steam.", "Instale o FFmpeg (ex.: winget install Gyan.FFmpeg) e clique em Verificar novamente."],
+    we_not_found: ["Wallpaper Engine não encontrado.", "O Wallpaper Engine da Steam é necessário para iniciar ou renderizar cenas.", "Instale o Wallpaper Engine pela Steam, abra-o uma vez e clique em Verificar novamente."],
+  },
+});
 
 const COPY = Object.fromEntries(
   Object.keys(CORE_COPY).map((loc) => [loc, [...CORE_COPY[loc], ...(ARCHIVE_COPY[loc] || ARCHIVE_COPY.en)]])
@@ -282,7 +313,8 @@ export function formatDockHumanError(code, ctx = {}, locale = 'en') {
   if (!normalized && (status === 401 || status === 403)) normalized = 'auth_invalid';
   if (!normalized && status === 429) normalized = 'rate_limited';
   normalized ||= 'unknown_error';
+  const extraLoc = Object.hasOwn(EXTRA_DEP_COPY, locale) ? EXTRA_DEP_COPY[locale] : null;
   const dictionary = Object.hasOwn(COPY, locale) ? COPY[locale] : COPY.en;
-  const [what, why, action] = dictionary[ERROR_CODES.indexOf(normalized)];
+  const [what, why, action] = (extraLoc && extraLoc[normalized]) || dictionary[ERROR_CODES.indexOf(normalized)];
   return { code: normalized, what, why, action, actionId: ACTION_IDS[normalized], message: `${what} ${why} ${action}` };
 }

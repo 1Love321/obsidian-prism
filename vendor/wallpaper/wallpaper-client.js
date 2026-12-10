@@ -35,6 +35,19 @@
 
   const isObj = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
   const isFn = (v) => typeof v === 'function';
+  const isIgnoreReducedMotion = (d, w) => Boolean(d?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm') === '1' || w?.__agPrism?.getState?.()?.cfg?.ignoreReducedMotion === true || w?.__agPrismDock?.getState?.()?.config?.ignoreReducedMotion === true);
+  const isRmActive = (d, w) => {
+    const h = d?.documentElement; if (h?.getAttribute?.('data-ag-cs-motion') === 'off') return true;
+    const fn = w?.__agPrismReducedMotion || G.__agPrismReducedMotion; if (isFn(fn)) { try { return Boolean(fn(d, w)); } catch {} }
+    if (isIgnoreReducedMotion(d, w)) return false;
+    try { return Boolean(w?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches); } catch {} return false;
+  };
+  const detectL0Theme = (d) => {
+    const h = d?.documentElement, b = d?.body, dt = String(h?.getAttribute?.('data-ag-cs-theme') || h?.getAttribute?.('data-theme') || b?.getAttribute?.('data-theme') || '').trim().toLowerCase();
+    if (dt === 'light' || dt === 'dark') return dt;
+    for (const n of [h, b]) { const c = n?.classList; if (c && (c.contains('theme-light') || c.contains('light-theme') || c.contains('light'))) return 'light'; }
+    return 'dark';
+  };
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const str = (v, fb = '') => (typeof v === 'string' ? v : fb);
   const bool = (v, fb) => (v === undefined ? fb : Boolean(v));
@@ -282,7 +295,7 @@
         html.removeAttribute?.('data-ag-wp-bright-veil');
         setP(html, L0_GLOW);
         if (hole) { html.setAttribute(HOLE_ATTR, '1'); html.removeAttribute?.(LIVE_ATTR); html.removeAttribute?.(TINT_ATTR); }
-        else { html.removeAttribute?.(HOLE_ATTR); html.setAttribute(LIVE_ATTR, 'dark'); html.setAttribute(TINT_ATTR, '1'); }
+        else { html.removeAttribute?.(HOLE_ATTR); html.setAttribute(LIVE_ATTR, detectL0Theme(doc)); html.setAttribute(TINT_ATTR, '1'); }
       }
       const wantTag = mType === 'video' ? 'VIDEO' : 'IMG';
       if (!l0Media || l0Tag !== wantTag || l0Src !== url) {
@@ -320,7 +333,7 @@
       );
       l0Root.hidden = hole;
       if (wantTag === 'VIDEO' && l0Media) {
-        if (hole || doc.hidden || ppOpen || (state.pauseOnBlur !== false && winBlurred)) l0Media.pause?.();
+        if (hole || doc.hidden || ppOpen || isRmActive(doc, win) || (state.pauseOnBlur !== false && winBlurred)) l0Media.pause?.();
         else l0Media.play?.()?.catch?.(() => {});
       }
       emitL0Vars(!hole);
@@ -484,6 +497,8 @@
         stage: slot.stage || 'melt', scene: 'conv', narrow: false, focalPoint: { fx: 0.5, fy: 0.42 },
         renderMode: l0Media ? 'http' : 'idle', lastError, holeHidden: isHole(),
         videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused),
+        pausedByReducedMotion: Boolean(state.enabled && !destroyed && isRmActive(doc, win)),
+        ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
         hasObjectUrl: false, bridgeOnline: bridge.isOnline(), peekActive: false, splitActive: false, splitPct: 50,
       };
     }
@@ -497,6 +512,8 @@
         hasRoot: Boolean(l0Root?.parentElement), hasStyle: Boolean(l0Sheet || doc.getElementById?.(STYLE_ID)),
         hasPlaque: false, hasPulseLine: false, holeHidden: isHole(),
         videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused),
+        pausedByReducedMotion: Boolean(state.enabled && !destroyed && isRmActive(doc, win)),
+        ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
         hasObjectUrl: false, activeObjectUrl: '', listenersBound: false,
       };
     }
@@ -530,7 +547,7 @@
 
   let exported = {
     WALLPAPER_ROOT_ID: ROOT_ID, WALLPAPER_STYLE_ID: STYLE_ID, WALLPAPER_HTML_ATTR: HTML_ATTR, WALLPAPER_CSS: L0_FALLBACK_CSS,
-    computeMediaKey, normalizeWallpaperConfig, createWallpaperBridge, createWallpaperClient, releaseVideoElement,
+    computeMediaKey, normalizeWallpaperConfig, createWallpaperBridge, createWallpaperClient, releaseVideoElement, isIgnoreReducedMotion,
   };
 
   if (typeof module === 'object' && module.exports && isFn(require)) {
@@ -541,7 +558,7 @@
     exported = {
       ...cM, ...dM, ...tM, ...csM, ...lM, ...lvM, ...pM,
       WALLPAPER_PROCEDURAL: prM, computeMediaKey: dM.computeMediaKey, normalizeWallpaperConfig,
-      createWallpaperBridge, createWallpaperClient, createWallpaperRuntime: rtM.createWallpaperRuntime, releaseVideoElement,
+      createWallpaperBridge, createWallpaperClient, createWallpaperRuntime: rtM.createWallpaperRuntime, releaseVideoElement, isIgnoreReducedMotion,
     };
     module.exports = exported;
   }

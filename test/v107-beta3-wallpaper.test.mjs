@@ -1963,11 +1963,11 @@ test('Issue #59 regression: WALLPAPER_CSS penetrates v2.34+ inset-shell, sheet, 
 
   holeEnv.html.setAttribute('data-ag-cs-theme', 'light');
   holeClient.previewVisualVars({});
-  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Unified dark cinema stage keeps data-ag-wp-live="dark" even if host theme attr is light');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'light', 'Active wallpaper tracks light host theme via data-ag-wp-live="light"');
   holeEnv.body.setAttribute('data-has-drawer-browser-hole', 'true');
   assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'syncHoleAvoidance must remove data-ag-wp-live on drawer browser hole');
   holeEnv.body.removeAttribute('data-has-drawer-browser-hole');
-  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Clearing drawer browser hole must restore data-ag-wp-live="dark"');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'light', 'Clearing drawer browser hole must restore data-ag-wp-live="light"');
   holeClient.destroy();
   assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'destroy() must remove data-ag-wp-live');
 });

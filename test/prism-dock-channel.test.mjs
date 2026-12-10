@@ -20,7 +20,8 @@ const BANNED_TERM_RE = /octopath|八方旅人/i;
 const DOM_SINK_RE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/;
 
 const DOCK_RUNTIME_FILES = [
-  'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js',
+  'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+  'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js', 'dock-bridges.js',
   'dock-store.js', 'dock-ui-kit.js',
   'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
   'dock-tab-workspace.js', 'dock-tab-mascot.js', 'dock-tab-ai-profiles.js',
@@ -1375,4 +1376,83 @@ test('9. Pinned dock yields .agy-inset-shell right slot across macOS/Windows and
     assert.equal(getStyleVar(hostEl, '--dock-pin-inset'), '36px', 'Pinned inset must preserve top clearance when right slot does not yield');
     dock.destroy();
   }
+});
+
+test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt-BR, and per-locale slicing', () => {
+  const { normalizeDockLocale, createPrismDockChannelBuilders } = require(BUILDER_FILE);
+  const { resolveChannelLocaleSig } = require(path.join(ROOT, 'src', 'channels', 'channel-spec.cjs'));
+
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK_11 = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+
+  const cjkV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-cjk.js');
+  const latinV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-latin.js');
+  const latinV3Src = fs.readFileSync(latinV3Path, 'utf8');
+  assert.equal(CJK_RE.test(latinV3Src), false, 'dock-i18n-v3-latin.js must have 0 Hanzi');
+
+  const v3Box = {};
+  v3Box.window = v3Box;
+  v3Box.globalThis = v3Box;
+  const v3Ctx = vm.createContext(v3Box);
+  vm.runInContext(fs.readFileSync(cjkV3Path, 'utf8'), v3Ctx, { filename: cjkV3Path });
+  vm.runInContext(latinV3Src, v3Ctx, { filename: latinV3Path });
+  const v3Packs = v3Box.__agPrismDockI18n?.packs || {};
+  const v3Keys = Object.keys(v3Packs.en || {}).sort();
+  assert.equal(v3Keys.length, 29, 'v3 packs must expose 29 keys');
+  for (const loc of CANONICAL_11) {
+    assert.ok(v3Packs[loc], `v3 pack missing locale ${loc}`);
+    assert.deepEqual(Object.keys(v3Packs[loc]).sort(), v3Keys, `v3 locale ${loc} key parity mismatch`);
+    for (const k of v3Keys) {
+      assert.ok(typeof v3Packs[loc][k] === 'string' && v3Packs[loc][k].trim().length > 0);
+      assert.equal(/[|\n]/.test(v3Packs[loc][k]), false);
+      if (NON_CJK_11.has(loc)) assert.equal(CJK_RE.test(v3Packs[loc][k]), false, `v3 ${loc}.${k} must have 0 Hanzi`);
+    }
+  }
+
+  assert.equal(normalizeDockLocale('zh-HK'), 'zh-TW');
+  assert.equal(normalizeDockLocale('zh-MO'), 'zh-TW');
+  assert.equal(normalizeDockLocale('zh-Hant'), 'zh-TW');
+  assert.equal(normalizeDockLocale('zh'), 'zh-CN');
+  assert.equal(normalizeDockLocale('yue'), 'zh-CN');
+  assert.equal(normalizeDockLocale('pt'), 'pt-BR');
+  assert.equal(normalizeDockLocale('pt-br'), 'pt-BR');
+  assert.equal(normalizeDockLocale('vi-VN'), 'vi');
+  assert.equal(normalizeDockLocale('unknown-xx'), 'en');
+  assert.equal(resolveChannelLocaleSig({ language: 'vi-VN' }), 'vi');
+  assert.equal(resolveChannelLocaleSig({ language: 'pt-BR' }), 'pt-BR');
+
+  const bridgeBox = { __agCsI18nCore: require(path.join(ROOT, 'i18n-core.js')) };
+  bridgeBox.window = bridgeBox;
+  bridgeBox.globalThis = bridgeBox;
+  vm.runInContext(fs.readFileSync(path.join(VENDOR_DOCK_DIR, 'dock-bridges.js'), 'utf8'), vm.createContext(bridgeBox));
+  assert.equal(bridgeBox.__agPrismDockBridges.normalizeLang('vi-VN'), 'vi');
+  assert.equal(bridgeBox.__agPrismDockBridges.normalizeLang('pt-BR'), 'pt-BR');
+  assert.equal(bridgeBox.__agPrismDockBridges.normalizeLang('pt'), 'pt-BR');
+
+  const builders = createPrismDockChannelBuilders({ rootDir: ROOT });
+  const zhAssets = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'zh-CN');
+  const enAssets = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'en');
+  const viAssets = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'vi');
+  assert.ok(zhAssets.sig.startsWith('loc-zh-CN|'));
+  assert.ok(enAssets.sig.startsWith('loc-en|'));
+  assert.ok(viAssets.sig.startsWith('loc-vi|'));
+  assert.notEqual(zhAssets.codeHash, enAssets.codeHash);
+
+  const runRuntimeI18n = (minRuntime) => {
+    const { doc } = createSettingsMiniDom();
+    const sandbox = { document: doc, setTimeout, clearTimeout, URL, Map, Set, Uint8Array, TextDecoder, atob };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInContext(minRuntime, vm.createContext(sandbox));
+    return { packs: sandbox.__agPrismDockI18n?.packs || {}, bridges: sandbox.__agPrismDockBridges, doc };
+  };
+  const zhRt = runRuntimeI18n(zhAssets.minRuntime);
+  assert.deepEqual(Object.keys(zhRt.packs).sort(), ['en', 'zh-CN']);
+  const enRt = runRuntimeI18n(enAssets.minRuntime);
+  assert.deepEqual(Object.keys(enRt.packs).sort(), ['en']);
+  const viRt = runRuntimeI18n(viAssets.minRuntime);
+  assert.deepEqual(Object.keys(viRt.packs).sort(), ['en', 'vi']);
+  const trVi = viRt.bridges.createTranslator({ lang: 'vi', config: { language: 'vi' } });
+  assert.equal(trVi('appAstraTitle'), v3Packs.vi.appAstraTitle);
+  assert.equal(trVi('tabAppearance'), 'Appearance');
 });

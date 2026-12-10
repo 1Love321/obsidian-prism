@@ -804,25 +804,25 @@ test('12. Wave O Dock dark stage lock without themeOverride mutation + wallpaper
   dock.sync({ themeOverride: 'light' });
   dock.open({ tab: 'wallpaper' });
   const hostEl = doc.querySelector('[data-testid="ag-prism-dock-host"]');
-  assert.equal(hostEl.getAttribute('data-theme'), 'dark', 'wallpaper active must force Dock presentation theme to dark');
+  assert.equal(hostEl.getAttribute('data-theme'), 'light', 'wallpaper active must respect themeOverride="light" instead of forcing dark');
   assert.equal(dock.getState().config.themeOverride, 'light', 'wallpaper active must preserve themeOverride="light"');
   assert.equal(hostEl.querySelector('[data-testid="prism-wp-current-strip"]')?.getAttribute('data-slot'), 'dark', 'single-slot wallpaper must use dark slot');
 
-  // Clicking Dock header theme button while wallpaper active pauses wallpaper and switches to light
+  // Clicking Dock header theme button while wallpaper active toggles theme without pausing wallpaper
   const themeBtn = hostEl.querySelector('[data-dock-action="theme"]');
   assert.ok(themeBtn, 'dock header theme button must exist');
   themeBtn.click();
-  assert.ok(wpCalls.some((c) => c.action === 'save-config' && c.payload?.enabled === false), 'clicking Dock theme button while wallpaper is on must save-config enabled:false');
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), null);
-  assert.equal(hostEl.getAttribute('data-theme'), 'light', 'after pausing wallpaper Dock must revert to light theme');
+  assert.equal(wpCalls.some((c) => c.action === 'save-config' && c.payload?.enabled === false), false, 'clicking Dock theme button while wallpaper is on must NOT pause wallpaper');
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on');
+  assert.equal(hostEl.getAttribute('data-theme'), 'dark', 'after toggling from light Dock must switch to dark theme');
   assert.equal(hostEl.querySelector('[data-testid="prism-wp-current-strip"]')?.getAttribute('data-slot'), 'dark', 'single-slot wallpaper must remain on dark slot');
 
-  // Re-enabling wallpaper restores dark stage without touching themeOverride
-  doc.documentElement.setAttribute('data-ag-prism-wallpaper', 'on');
+  // Switching back to light preserves wallpaper and updates Dock theme to light
   for (const fn of listeners.get('ag-prism-theme-switch') || []) {
-    fn({ detail: { mode: 'light', resolvedTheme: 'dark' } });
+    fn({ detail: { mode: 'light', resolvedTheme: 'light' } });
   }
-  assert.equal(hostEl.getAttribute('data-theme'), 'dark', 're-enabling wallpaper must restore dark Dock presentation');
+  assert.equal(hostEl.getAttribute('data-theme'), 'light', 'switching back to light must reflect light Dock presentation while wallpaper stays on');
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on');
   assert.equal(dock.getState().config.themeOverride, 'light');
   dock.destroy();
 
@@ -2498,16 +2498,15 @@ test('26. Phase 2 UI/UX closure: Ch22 Appearance controls, stale themeId fallbac
   assert.ok(wpCalls.some((c) => c.action === 'save-config' && c.payload?.enabled === true && c.payload?.preWallpaperTheme === 'light'), 'Enabling Wallpaper Mode must save preWallpaperTheme="light"');
   assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on');
 
-  // Clicking header theme button while in Wallpaper Mode switches to light & emits 6s undo toast with Back to Wallpaper
+  // Clicking header theme button while in Wallpaper Mode toggles theme without pausing Wallpaper Mode
   hostEl.querySelector('[data-dock-action="theme"]').click();
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), null);
-  const undoToast = hostEl.querySelector('.dock-toast');
-  assert.ok(undoToast && undoToast.textContent.includes('已切换浅色模式，壁纸已暂停'), 'Exiting Wallpaper Mode to Light in Dock must show pause toast');
-  const backBtn = Array.from(undoToast.querySelectorAll('button')).find((b) => b.textContent.includes('切回壁纸模式'));
-  assert.ok(backBtn, 'Pause toast must include [切回壁纸模式] undo button');
-  backBtn.click();
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on', 'Clicking undo must restore Wallpaper Mode');
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on', 'Toggling theme while Wallpaper Mode is active must keep wallpaper enabled');
+  assert.equal(hostEl.getAttribute('data-theme'), 'dark');
+  hostEl.querySelector('[data-dock-action="theme"]').click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(doc.documentElement.getAttribute('data-ag-prism-wallpaper'), 'on', 'Toggling back to Light Mode must keep wallpaper active');
+  assert.equal(hostEl.getAttribute('data-theme'), 'light');
 
   // collectMods counts single-slot dark wallpaper optics cleanly without dual-slot drift
   win.__agPrismDockStore.setWallpaperState({ activeSlotKey: 'light', slots: { dark: { blurPx: 8 } } });

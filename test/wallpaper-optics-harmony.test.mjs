@@ -399,9 +399,9 @@ test('runtime-dom unified dark stage: restores cb8027b bright-wallpaper clear tr
     isBrowserHoleActive: () => false, shouldPauseDynamic: () => false,
   });
 
-  // Dark wallpaper: data-ag-wp-live="dark", achromatic-silver, bottom-aura="1", bright-veil absent
+  // Light host theme sets data-ag-wp-live="light", achromatic-silver, bottom-aura="1", bright-veil absent
   dom.applyCssVars({ forceSync: true });
-  assert.equal(html.getAttribute('data-ag-wp-live'), 'dark', 'Wallpaper live stage must always lock dark polarity');
+  assert.equal(html.getAttribute('data-ag-wp-live'), 'light', 'Wallpaper live stage must reflect light host theme dynamically');
   assert.equal(html.getAttribute('data-ag-wp-persona'), 'achromatic-silver');
   assert.ok(VALID_PERSONAS.has(html.getAttribute('data-ag-wp-persona')));
   assert.equal(html.getAttribute('data-ag-wp-mono'), '1');
@@ -413,7 +413,7 @@ test('runtime-dom unified dark stage: restores cb8027b bright-wallpaper clear tr
   const pureSnowDna = dnaMod.analyzeArtworkDna(makeFrame(() => [248, 250, 255]), 64, 36, { isLight: false });
   rt.dnaData = rt.paletteData = pureSnowDna;
   dom.applyCssVars({ forceSync: true });
-  assert.equal(html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(html.getAttribute('data-ag-wp-live'), 'light');
   assert.equal(html.getAttribute('data-ag-wp-bright-veil'), null, 'Wave P: bright snow wallpaper in clear stage must NEVER set data-ag-wp-bright-veil and must strip stale attr');
   assert.equal(html.style.getPropertyValue('--ag-wp-dim-alpha'), '', '--ag-wp-dim-alpha must sit on rootEl, not html.style');
   assert.equal(html.style.getPropertyValue('--ag-prism-wp-melt-bg'), '', '--ag-prism-wp-melt-bg must sit on conv-seat, not html.style');

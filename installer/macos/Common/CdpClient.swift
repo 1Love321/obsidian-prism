@@ -402,7 +402,7 @@ enum CdpHelper {
 
     // Schema (83 keys)
     private static let enumSchemaSpecs: [(String, String, String)] = [
-    ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
+    ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude"),("preAstraPalette","",",obsidian,warm,claude"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
     ("motionLevel","ultra","off,subtle,standard,ultra"),("performanceMode","balanced","balanced,performance,quality,auto,eco"),("targetFps","180","60,120,180,native"),("telemetryModule","auto","A"),("telemetryQuotaMode","compact","compact,both"),
     ("effortSliderModule","auto","A"),("effortMemory","on","O"),("periodicModelPicker","standard","standard,keyboard3d,off"),("thoughtTranslate","off","off,machine,ai"),("thoughtTrigger","preload","preload,expand"),
     ("homeLayout","studio","studio,classic,off"),("homeMode","studio","studio,classic,off"),("convRipple","off","off,subtle,medium,full"),("ripple","on","O"),("composer","on","O"),("placeholderStyle","studio","studio,host"),("promptStyle","studio","studio,host"),
@@ -418,7 +418,7 @@ enum CdpHelper {
     private static let stringSchemaKeys = ["chatFontCustom","codeFontCustom","themeId","hiddenDockTabs","uiFontCustom","terminalFontCustom","telemetryMetrics","telemetryCardOrder"]
 
     private static func expandEnumSpec(_ spec: String) -> JsonValue {
-        let items = spec == "L" ? canonicalLangValues : (spec == "A" ? autoOnOffValues : (spec == "O" ? onOffValues : spec.split(separator: ",").map(String.init)))
+        let items = spec == "L" ? canonicalLangValues : (spec == "A" ? autoOnOffValues : (spec == "O" ? onOffValues : spec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)))
         return .array(items.map { .string($0) })
     }
 
@@ -615,6 +615,7 @@ enum CdpHelper {
             if let v = out[k], case .bool(let b) = v { out[k] = .string(b ? "on" : "off") }
         }
         if out["palette"]?.stringValue == "claude" { out["palette"] = .string("warm") }
+        if out["preAstraPalette"]?.stringValue == "claude" { out["preAstraPalette"] = .string("warm") }
         if let pm = out["performanceMode"]?.stringValue { if pm == "auto" { out["performanceMode"] = .string("balanced") } else if pm == "eco" { out["performanceMode"] = .string("performance") } }
         if out["mascot"]?.stringValue == "dual" { out["mascot"] = .string("crab") }
         else if let ms = out["mascot"]?.stringValue, let nm = normalizeMascotConfigValue(ms) { out["mascot"] = .string(nm) }

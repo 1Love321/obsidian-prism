@@ -54,7 +54,7 @@
     const syncWpLiveAttr = () => {
       const h = doc.documentElement; if (!h) return;
       const live = !rt.destroyed && Boolean(rt.state.enabled) && !isHole() && !rt.peekActive;
-      setAD(h, LIVE_A, live ? 'dark' : null);
+      setAD(h, LIVE_A, live ? (rt.curator?.detectHostThemeMeta?.().theme === 'light' ? 'light' : 'dark') : null);
     };
     const emitVars = (dt) => {
       const sig = `${dt?.tint ?? ''}|${dt?.persona ?? ''}|${dt?.overlayBg ?? ''}|${dt?.overlayFg ?? ''}|${dt?.spSig ?? dt?.sp0 ?? ''}|${dt?.glowSig ?? dt?.glow0 ?? ''}`;
@@ -121,7 +121,7 @@
       if (eco && rt.fxCanvasEl) { try { rt.fxCanvasEl.width = rt.fxCanvasEl.height = 0; } catch {} }
       rt.procEngine.configure({
         useBuiltin: useB, builtinId: spec.builtinId || 'obsidian-caustics',
-        theme: 'dark', palette: meta.palette, lightPreset: meta.lightPreset, accentKey: meta.accentKey,
+        theme: meta.theme === 'light' ? 'light' : 'dark', palette: meta.palette, lightPreset: meta.lightPreset, accentKey: meta.accentKey,
         motion: eco || isRM(doc, win) ? 'off' : meta.motion, vibe: eco ? 'static' : (slot.vibe || 'ambient'),
         disableParticles: eco, maxDpr: caps.maxDpr || 1.5, tintRgb: rt.activeRimRgb, paused,
         releaseVram: paused && (doc.hidden === true || isHole() || doc.documentElement?.getAttribute?.('data-ag-pp-open') === '1'),

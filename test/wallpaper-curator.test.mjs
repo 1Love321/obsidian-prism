@@ -2491,10 +2491,10 @@ test('Wave F Line 2 & Wave O: optics-dna topRightRgb sampling, unified dark APCA
   assert.equal(env.html.style.getPropertyValue('--ag-wp-titlebar-overlay-fg'), '', 'html.style must stay free of cPairs overlay vars');
   assert.equal(env.html.style.getPropertyValue('--ag-wp-glow-0'), '', 'html.style must stay free of cPairs glow vars');
 
-  // Even if host attribute flips to light, active dark wallpaper stays on dark obsidian stage with #FAFAFA overlay fg
+  // When host attribute flips to light, data-ag-wp-live updates dynamically to "light" while keeping wallpaper active
   env.html.setAttribute('data-ag-cs-theme', 'light');
   client.applyConfig({ enabled: true, schemaVersion: 2, slots: { dark: { source: { kind: 'builtin', builtinId: 'obsidian-caustics' } } } });
-  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'light');
   const varsTag2 = env.doc.getElementById('ag-prism-wp-vars-css')?.textContent || '';
   assert.ok(varsTag2.includes('--ag-wp-titlebar-overlay-fg:#FAFAFA;'), 'Unified dark stage must preserve light #FAFAFA overlay fg in #ag-prism-wp-vars-css');
 

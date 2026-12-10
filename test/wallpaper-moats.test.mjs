@@ -915,10 +915,10 @@ test('wave-f-line2: prism 4-color spectrum, persona director, washi floating isl
   assert.match(lastDark.overlayBg, /^#[0-9a-f]{6}$/i);
   assert.ok(['#FAFAFA', '#18181B'].includes(lastDark.overlayFg));
 
-  // Unified dark cinema stage locks data-ag-wp-live="dark" even if host attr flips to light
+  // Active wallpaper reflects host light polarity dynamically via data-ag-wp-live="light"
   env.html.setAttribute('data-ag-cs-theme', 'light');
   client.previewVisualVars({});
-  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'dark');
+  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'light');
   assert.ok(validPersonas.has(env.html.getAttribute('data-ag-wp-persona')), `Unified dark persona must stay valid (got ${env.html.getAttribute('data-ag-wp-persona')})`);
 
   // adaptiveTint=false -> data-ag-wp-tint="0", clears data-ag-wp-persona & --ag-wp-prism-*
@@ -1081,7 +1081,7 @@ test('wave-i-a2-timeline-b3-gallery-and-trough: secondary module registration, z
   env.doc.querySelector('#ag-prism-wallpaper-root img.ag-prism-wp-media').dispatchEvent({ type: 'load' });
   client.syncVideoPlayback();
   assert.equal(env.doc.getElementById('ag-prism-wp-pulse-line'), null, 'Runtime must never mount #ag-prism-wp-pulse-line');
-  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'dark', 'Unified dark cinema stage keeps data-ag-wp-live="dark"');
+  assert.equal(env.html.getAttribute('data-ag-wp-live'), 'light', 'Light host theme sets data-ag-wp-live="light"');
   assert.equal(env.html.getAttribute('data-ag-wp-bright-veil'), null, 'Wave P: bright image [225,232,240] must NOT activate data-ag-wp-bright-veil (keeps clear feather cloud)');
   assert.equal(stageCss.includes('autoscroll-viewport'), false);
   client.destroy();

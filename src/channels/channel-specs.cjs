@@ -435,6 +435,8 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       'vendor/prism-dock/dock-i18n-latin.js',
       'vendor/prism-dock/dock-i18n-v2-cjk.js',
       'vendor/prism-dock/dock-i18n-v2-latin.js',
+      'vendor/prism-dock/dock-i18n-v3-cjk.js',
+      'vendor/prism-dock/dock-i18n-v3-latin.js',
       'vendor/prism-dock/dock-bridges.js',
       'vendor/prism-dock/dock-store.js',
       'vendor/prism-dock/dock-ui-kit.js',

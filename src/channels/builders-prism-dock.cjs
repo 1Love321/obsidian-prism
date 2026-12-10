@@ -28,8 +28,14 @@ const {
   decodeSimpleTemplateBody,
   hasLoneUtf16Surrogate,
 } = require('../compiler/js-serializer.cjs');
-const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const { minifyEmbeddedGlslTemplates } = require('../compiler/part-preprocess.cjs');
+const {
+  normalizeDockLocale,
+  packI18nTextExpr,
+  extractCompactI18nData,
+  buildI18nUnpackCode,
+  compileFallbackI18nPart,
+} = require('./builders-prism-dock-i18n.cjs');
 const {
   minifySingleSource,
   scanModulePoolCandidates,
@@ -172,6 +178,8 @@ const PRISM_DOCK_JS_FILES = Object.freeze([
   'vendor/prism-dock/dock-i18n-latin.js',
   'vendor/prism-dock/dock-i18n-v2-cjk.js',
   'vendor/prism-dock/dock-i18n-v2-latin.js',
+  'vendor/prism-dock/dock-i18n-v3-cjk.js',
+  'vendor/prism-dock/dock-i18n-v3-latin.js',
   'vendor/prism-dock/dock-bridges.js',
   'vendor/prism-dock/dock-store.js',
   'vendor/prism-dock/dock-ui-kit.js',
@@ -195,11 +203,9 @@ const I18N_REL_SET = new Set([
   'vendor/prism-dock/dock-i18n-latin.js',
   'vendor/prism-dock/dock-i18n-v2-cjk.js',
   'vendor/prism-dock/dock-i18n-v2-latin.js',
+  'vendor/prism-dock/dock-i18n-v3-cjk.js',
+  'vendor/prism-dock/dock-i18n-v3-latin.js',
 ]);
-
-function packI18nTextExpr(text) {
-  return packDeflateBase91Expr(text, { lzThreshold: 5600, minSavingsBytes: 64 });
-}
 
 const TPL_SAFE_PREV = new Set(['(', '[', ',', '=', ':', '?', 'return', '=>', '??', '||', '&&']);
 const TPL_SAFE_NEXT = new Set([')', ']', ',', ';', '}', ':']);
@@ -274,70 +280,6 @@ function splitSimpleTemplates(tokens) {
     out.push(tk); lastSig = tk;
   }
   return out;
-}
-
-// 在隔离沙箱中读取词典包并提取可扁平化的纯文本或回退表达式
-function extractCompactI18nData(i18nEntries) {
-  if (!i18nEntries.length) return { flat: '', fallback: '' };
-  try {
-    const sandbox = { globalThis: null, window: null };
-    sandbox.globalThis = sandbox;
-    sandbox.window = sandbox;
-    for (const entry of i18nEntries) {
-      vm.runInNewContext(fs.readFileSync(entry.fullPath, 'utf8'), sandbox, { filename: entry.rel, timeout: 2000 });
-    }
-    const packs = sandbox.__agPrismDockI18n && sandbox.__agPrismDockI18n.packs;
-    const langs = packs && typeof packs === 'object' ? Object.keys(packs) : [];
-    if (langs.length > 0) {
-      const keys = Object.keys(packs.en || packs[langs[0]] || {});
-      if (keys.length > 0) {
-        const rows = {};
-        for (const lang of langs) {
-          const p = packs[lang] || {};
-          rows[lang] = keys.map((k) => (typeof p[k] === 'string' ? p[k] : ''));
-        }
-        const canFlat = !keys.some((k) => /[|\n]/.test(k)) && langs.every((l) => rows[l].every((v) => !/[|\n]/.test(v)));
-        if (canFlat) {
-          const idxOrder = keys.map((k, i) => [k, i]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map((x) => x[1]);
-          const sortedKeys = idxOrder.map((i) => keys[i]);
-          const flat = [sortedKeys.join('|'), ...langs.map((l) => [l, ...idxOrder.map((i) => rows[l][i])].join('|'))].join('\n');
-          return { flat, fallback: '' };
-        }
-        const json = serializeJsonForEval({ k: keys, r: rows });
-        const packed = packI18nTextExpr(json);
-        return {
-          flat: '',
-          fallback: '(()=>{const d=JSON.parse(__PACKED__),g=typeof globalThis!=="undefined"?globalThis:window,r=g.__agPrismDockI18n=g.__agPrismDockI18n||{packs:{}};if(!r.packs||typeof r.packs!=="object")r.packs={};for(const l of Object.keys(d.r)){const p={},v=d.r[l];for(let i=0;i<d.k.length;i++)p[d.k[i]]=v[i]||"";r.packs[l]=p}typeof window!=="undefined"&&window!==g&&(window.__agPrismDockI18n=r)})()'.replace('__PACKED__', () => packed),
-        };
-      }
-    }
-  } catch {}
-  return {
-    flat: '',
-    fallback: i18nEntries
-      .map((e) => minifySingleSource(fs.readFileSync(e.fullPath, 'utf8'), { allowMemberProps: false }))
-      .filter(Boolean)
-      .join(';\n'),
-  };
-}
-
-function buildI18nUnpackCode(packedExprVar, packedExprInline, hasGW) {
-  const srcExpr = packedExprVar || packedExprInline;
-  const gwDecl = hasGW ? '' : ',g=typeof globalThis!="undefined"?globalThis:window,w=typeof window!="undefined"?window:g';
-  return 'let l=__SRC__.split("\\n"),k=l[0].split("|")__GW__,r=g.__agPrismDockI18n||={packs:{}},P=r.packs;if(!P||typeof P!="object")P=r.packs={};for(let a=1,c,p,i;a<l.length;a++){for(c=l[a].split("|"),p={},i=0;i<k.length;i++)p[k[i]]=c[i+1]||"";P[c[0]]=p}w!=g&&(w.__agPrismDockI18n=r)'
-    .replace('__SRC__', () => srcExpr).replace('__GW__', () => gwDecl);
-}
-
-function compileFallbackI18nPart(i18nEntries, i18nData) {
-  if (i18nData.flat) {
-    const packed = packI18nTextExpr(i18nData.flat);
-    return '(()=>{__UNPACK__})()'.replace('__UNPACK__', () => buildI18nUnpackCode(null, packed));
-  }
-  if (i18nData.fallback) return i18nData.fallback;
-  return i18nEntries
-    .map((e) => minifySingleSource(fs.readFileSync(e.fullPath, 'utf8'), { allowMemberProps: false }))
-    .filter(Boolean)
-    .join(';\n');
 }
 
 const ONE_CHAR_CANDIDATES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$'.split('');
@@ -601,7 +543,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
     return cfg?.prismDock !== 'off' && cfg?.prismDock !== false;
   }
 
-  function readCompiledPrismDockAssets(opts = null, _locale = 'en') {
+  function readCompiledPrismDockAssets(opts = null, locale = 'en') {
     const shellAbs = path.join(rootDir, 'vendor', 'prism-dock', 'dock-shell.js');
     if (!fs.existsSync(shellAbs)) {
       return { sig: '', minCss: '', minRuntime: '', codeHash: '' };
@@ -610,8 +552,8 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
     const cssEntries = collectExistingEntries(rootDir, PRISM_DOCK_CSS_FILES, sigParts);
     const jsEntries = collectExistingEntries(rootDir, PRISM_DOCK_JS_FILES, sigParts);
 
-    // 全量 9 语种压缩后总包稳定 <= 225 KB，直接内置全部 9 语种以支持零重注即时切换语言
-    const localeTag = 'all-9loc';
+    const targetLocale = normalizeDockLocale(locale);
+    const localeTag = 'loc-' + targetLocale;
     const sig = `${localeTag}|${sigParts.join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const hasCache = Boolean(bundleCache && typeof bundleCache.getChannelMemCache === 'function' && typeof bundleCache.resolveChannelAssetsWithDiskCache === 'function');
@@ -625,7 +567,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
       const i18nEntries = jsEntries.filter((e) => I18N_REL_SET.has(e.rel));
       const runtimeEntries = jsEntries.filter((e) => !I18N_REL_SET.has(e.rel));
       const parts = [];
-      const i18nData = extractCompactI18nData(i18nEntries);
+      const i18nData = extractCompactI18nData(i18nEntries, targetLocale);
       if (runtimeEntries.length > 0) {
         const hasI18n = i18nEntries.length > 0;
         const hasHostTrig = runtimeEntries.some((e) => e.rel === 'vendor/prism-dock/dock-host-trigger.js');
@@ -671,7 +613,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
           parts.push(`(()=>{const c=${cssExpr},g=globalThis,w=typeof window!=='undefined'?window:g;try{g.__agPrismDockCssText=c;w.__agPrismDockCssText=c}catch{}})()`);
         }
         if (!compiledCore.mergedI18n) {
-          const i18nChunk = compileFallbackI18nPart(i18nEntries, i18nData);
+          const i18nChunk = compileFallbackI18nPart(i18nEntries, i18nData, targetLocale);
           if (i18nChunk) parts.push(i18nChunk);
         }
         if (compiledCore.code) parts.push(compiledCore.code);
@@ -680,7 +622,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
           const cssExpr = packCssJsExpr(minCss, { flatten: false });
           parts.push(`(()=>{const c=${cssExpr},g=globalThis,w=typeof window!=='undefined'?window:g;try{g.__agPrismDockCssText=c;w.__agPrismDockCssText=c}catch{}})()`);
         }
-        const i18nChunk = compileFallbackI18nPart(i18nEntries, i18nData);
+        const i18nChunk = compileFallbackI18nPart(i18nEntries, i18nData, targetLocale);
         if (i18nChunk) parts.push(i18nChunk);
       }
       const minRuntime = parts.join(';');
@@ -771,6 +713,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
 module.exports = {
   PRISM_DOCK_CSS_FILES,
   PRISM_DOCK_JS_FILES,
+  normalizeDockLocale,
   createPrismDockChannelBuilders,
   buildMascotStageBundleExpression,
   buildWePropsBundleExpression,
