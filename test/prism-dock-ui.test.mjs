@@ -939,7 +939,7 @@ test('13. Wallpaper tab auto-scans authorized unscanned Steam library once, rend
   assert.equal(selCall.payload.workshopId, '2860663011');
 });
 
-test('14. Wave J: dock-tokens.css & dock-layout.css separate light-mode readable --accent from high-luminance prism blade/sheen tokens', () => {
+test('14. v1.1.0 Four Zeros monochrome tokens: dock-tokens.css bridges --ag-prism-* neutral charcoal, keeps 1px top prism spine, and removes colored rail glow', () => {
   const tokensCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-tokens.css'), 'utf8');
   const layoutCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-layout.css'), 'utf8');
   assertCssHygiene(tokensCss, 'dock-tokens.css');
@@ -952,51 +952,30 @@ test('14. Wave J: dock-tokens.css & dock-layout.css separate light-mode readable
     return m[1];
   };
 
-  // Base :host declares the separated blade/glow/top-sheen token interface
+  // Base :host bridges L1 neutral charcoal --ag-prism-* and enforces Four Zeros (0 colored glow, 0 blue boxes)
   const hostBlock = extractBlock(tokensCss, ':host');
-  assert.match(hostBlock, /--prism-blade:\s*var\(--accent\);/, ':host must declare --prism-blade');
-  assert.match(hostBlock, /--prism-blade-glow:\s*var\(--accent-edge\);/, ':host must declare --prism-blade-glow');
-  assert.match(hostBlock, /--prism-top-sheen:\s*linear-gradient\(/, ':host must declare --prism-top-sheen');
+  assert.match(hostBlock, /--rail-bg:\s*var\(--ag-prism-bg-canvas,\s*#0e0e11\);/, ':host must bridge --rail-bg to L1 neutral charcoal');
+  assert.match(hostBlock, /--dock-bg:\s*var\(--ag-prism-bg-elevated,\s*#131418eb\);/, ':host must bridge --dock-bg to L1 elevated');
+  assert.match(hostBlock, /--group-bg:\s*var\(--ag-prism-bg-card,\s*#15161be0\);/, ':host must bridge --group-bg to L1 card');
+  assert.match(hostBlock, /--prism-blade:\s*var\(--rail-blade\);/, ':host must use neutral monochrome rail blade');
+  assert.match(hostBlock, /--prism-blade-glow:\s*transparent;/, ':host must enforce 0 colored glow on rail blade');
+  assert.match(hostBlock, /--prism-top-sheen:\s*linear-gradient\(/, ':host must keep restrained 1px top prism spine');
+  assert.match(hostBlock, /--sheen-opacity:\s*0\.36;/, 'dark top prism spine opacity must stay restrained at 0.34-0.38');
+  assert.equal(/oklch\([^)]*\b260\b/.test(tokensCss), false, 'dock-tokens.css must eliminate legacy hue-260 blue-grey');
 
-  // Light base & every light accent/skin override must keep low-L readable --accent
-  // while supplying high-luminance white-core --prism-blade / --prism-blade-glow / --prism-top-sheen
-  const lightSelectors = [
-    ':host([data-theme="light"])',
-    ':host([data-theme="light"][data-accent="cobalt"])',
-    ':host([data-theme="light"][data-accent="iris"])',
-    ':host([data-theme="light"][data-accent="amber"])',
-    ':host([data-theme="light"][data-accent="mono"])',
-  ];
+  // Light base preserves crisp 0.55 top prism spine & neutral monochrome rail blade
+  const lightBody = extractBlock(tokensCss, ':host([data-theme="light"])');
+  assert.match(lightBody, /--sheen-opacity:\s*0\.55;/, 'light top prism spine opacity must stay at 0.55');
+  assert.match(lightBody, /--prism-blade-glow:\s*transparent;/, 'light rail blade must keep 0 colored glow');
 
-  for (const sel of lightSelectors) {
-    const body = extractBlock(tokensCss, sel);
-    const accentL = body.match(/--accent:\s*oklch\((0\.\d+)/);
-    assert.ok(accentL && Number(accentL[1]) <= 0.48, `${sel} --accent must stay readable low-luminance ink/fill (L <= 0.48)`);
-
-    const blade = body.match(/--prism-blade:\s*([^;]+);/);
-    assert.ok(blade, `${sel} must define dedicated --prism-blade`);
-    assert.ok(blade[1].includes('rgba(255, 255, 255, 0.94)'), `${sel} --prism-blade must include white specular core`);
-    const bladeLs = [...blade[1].matchAll(/oklch\((0\.\d+)/g)].map((m) => Number(m[1]));
-    assert.ok(bladeLs.length >= 2 && bladeLs.every((l) => l >= 0.65), `${sel} --prism-blade color stops must remain high-luminance (L >= 0.65)`);
-
-    const glowL = body.match(/--prism-blade-glow:\s*oklch\((0\.\d+)/);
-    assert.ok(glowL && Number(glowL[1]) >= 0.65, `${sel} --prism-blade-glow must remain high-luminance (L >= 0.65)`);
-
-    const sheen = body.match(/--prism-top-sheen:\s*([^;]+);/);
-    assert.ok(sheen, `${sel} must define dedicated --prism-top-sheen`);
-    assert.ok(sheen[1].includes('rgba(255, 255, 255, 0.95)'), `${sel} --prism-top-sheen must include white specular core`);
-    const sheenLs = [...sheen[1].matchAll(/oklch\((0\.\d+)/g)].map((m) => Number(m[1]));
-    assert.ok(sheenLs.length >= 2 && sheenLs.every((l) => l >= 0.65), `${sel} --prism-top-sheen prism stops must remain high-luminance (L >= 0.65)`);
-  }
-
-  // Layout pseudo-elements consume --prism-top-sheen and --prism-blade / --prism-blade-glow
+  // Layout pseudo-elements consume --prism-top-sheen and neutral --rail-blade with 0 box-shadow glow
   const topSheenRule = extractBlock(layoutCss, '.prism-dock::before');
   assert.match(topSheenRule, /background:\s*var\(--prism-top-sheen\);/, '.prism-dock::before must consume --prism-top-sheen');
   assert.match(topSheenRule, /opacity:\s*var\(--sheen-opacity\);/, '.prism-dock::before must consume --sheen-opacity');
 
   const railBladeRule = extractBlock(layoutCss, '.rail-btn.is-active::before');
-  assert.match(railBladeRule, /background:\s*var\(--prism-blade\b/, '.rail-btn.is-active::before must consume --prism-blade');
-  assert.match(railBladeRule, /box-shadow:\s*[^;]*var\(--prism-blade-glow\b/, '.rail-btn.is-active::before must consume --prism-blade-glow');
+  assert.match(railBladeRule, /background:\s*var\(--rail-blade\);/, '.rail-btn.is-active::before must consume neutral --rail-blade');
+  assert.equal(railBladeRule.includes('box-shadow:'), false, '.rail-btn.is-active::before must have 0 colored glow box-shadow');
 });
 
 test('15. Wave M dual-zone gallery IA: Zone 1 light media & Zone 2 >65 scenes without 60-cap truncation, plus unsupported Steam web cards', async () => {
@@ -4755,9 +4734,9 @@ test('Wallpaper tab preview card syncs real covers across builtin/local-image/lo
     assert.ok(thumb().style.backgroundImage.includes('#3c4d73'), 'syncWp builtin switch must show exact builtin gradient');
     assert.equal(thumb().querySelector('img'), null);
 
-    // Darkroom --dock-solid alignment check in dock-tokens.css
+    // Neutral darkroom --dock-solid alignment check in dock-tokens.css
     const tokCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-tokens.css'), 'utf8');
-    assert.match(tokCss, /\.prism-dock\[data-active-tab="wallpaper"\]\s*\{[^}]*--dock-solid:\s*oklch\(0\.146 0\.006 260\);/, 'Wallpaper tab must align --dock-solid with darkroom --dock-bg');
+    assert.match(tokCss, /\.prism-dock\[data-active-tab="wallpaper"\]\s*\{[^}]*--dock-solid:\s*#111216;/, 'Wallpaper tab must align --dock-solid with neutral darkroom --dock-bg');
   } finally {
     dock.destroy();
   }

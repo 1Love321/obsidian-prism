@@ -1,0 +1,523 @@
+// v1.1.0 Wave 2 Regression Suite:
+// - #321 Light-Mode Luminous Veil wallpaper optics & adaptive dark-artwork contrast
+// - 1A Reduced-Motion pause banner + 1-click resume in dock-tab-wallpaper.js
+// - 1B (#391) Missing FFmpeg / Wallpaper Engine guidance cards in dock-we-props.js & dock-wp-gallery.js
+// - 1C Light-mode wallpaper badge & optics whisper
+// - 2A AI Tab Ch11 4-pill TTL + Ch23 Prompt Enhancer RPC wiring
+// - 2B (#373) Conditional Ad Astra External Theme Synergy (0 DOM when absent; host <-> preAstraPalette roundtrip)
+// - Four Zeros monochrome Prism Dock CSS & single-row 5-dot accent / 4-col ambient layout
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { createSettingsMiniDom, assertCssHygiene, assertFileHygiene } from './helpers/mini-dom.mjs';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(import.meta.dirname, '..');
+const DOCK_DIR = path.join(ROOT, 'vendor', 'prism-dock');
+const WP_DIR = path.join(ROOT, 'vendor', 'wallpaper');
+
+function loadDockScripts(files, extraGlobals = {}) {
+  const { doc } = createSettingsMiniDom();
+  const origCreate = doc.createElement.bind(doc);
+  const patchEl = (node) => {
+    if (!node || node.__agV110Patched) return node;
+    node.__agV110Patched = true;
+    const origCL = node.classList;
+    node.classList = {
+      add: (...cs) => { for (const c of cs) if (c) origCL.add(String(c)); },
+      remove: (...cs) => { for (const c of cs) if (c) origCL.remove(String(c)); },
+      contains: (c) => origCL.contains(String(c)),
+      toggle(c, force) {
+        const on = force === undefined ? !origCL.contains(String(c)) : Boolean(force);
+        if (on) origCL.add(String(c));
+        else origCL.remove(String(c));
+        return on;
+      },
+    };
+    node.replaceChildren = (...next) => {
+      while (node.children.length) node.removeChild(node.children[0]);
+      for (const ch of next) node.appendChild(typeof ch === 'string' ? doc.createTextNode(ch) : ch);
+    };
+    node.insertBefore = (child, ref) => {
+      if (!child) return child;
+      child.parentElement = node;
+      child.parentNode = node;
+      const idx = ref ? node.children.indexOf(ref) : -1;
+      if (idx >= 0) node.children.splice(idx, 0, child);
+      else node.children.push(child);
+      return child;
+    };
+    if (!('firstChild' in node)) {
+      Object.defineProperty(node, 'firstChild', { configurable: true, get() { return node.children[0] || null; } });
+    }
+    if (!('lastChild' in node)) {
+      Object.defineProperty(node, 'lastChild', { configurable: true, get() { return node.children[node.children.length - 1] || null; } });
+    }
+    return node;
+  };
+  doc.createElement = (tag) => patchEl(origCreate(tag));
+  doc.createTextNode = (text) => ({
+    nodeType: 3, tagName: '#TEXT', textContent: String(text ?? ''), children: [],
+    parentElement: null, parentNode: null, classList: { contains: () => false },
+    hasAttribute: () => false, getAttribute: () => null,
+  });
+  patchEl(doc.documentElement);
+  patchEl(doc.head);
+  patchEl(doc.body);
+
+  const listeners = new Map();
+  const sandbox = {
+    document: doc,
+    console,
+    setTimeout,
+    clearTimeout,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
+    dispatchEvent(evt) {
+      for (const fn of [...(listeners.get(evt?.type) || [])]) fn(evt);
+      return true;
+    },
+    ...extraGlobals,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  const vmCtx = vm.createContext(sandbox);
+  for (const name of files) {
+    const fp = path.join(DOCK_DIR, name);
+    vm.runInContext(fs.readFileSync(fp, 'utf8'), vmCtx, { filename: fp });
+  }
+  return { doc, sandbox };
+}
+
+function findAll(root, pred, out = []) {
+  if (!root) return out;
+  if (pred(root)) out.push(root);
+  for (const ch of root.children || []) findAll(ch, pred, out);
+  return out;
+}
+
+const I18N_FILES = [
+  'dock-i18n-cjk.js', 'dock-i18n-latin.js',
+  'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+  'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
+];
+
+const mkT = (sandbox, lang = 'en') => (k, fb) => {
+  const dict = sandbox.__agPrismDockI18n?.[lang] || sandbox.__agPrismDockI18n?.en || {};
+  return dict[k] ?? fb ?? k;
+};
+
+const byTestId = (root, id) => findAll(root, (n) => n.getAttribute?.('data-testid') === id)[0] || null;
+
+test('1. #321 Light-Mode Luminous Veil: compact CSS delta, adaptive dark-artwork veil, light Mica & jewel-ink prism', () => {
+  const opticsCss = require(path.join(WP_DIR, 'optics-css.js'));
+  const opticsTokens = require(path.join(WP_DIR, 'optics-tokens.js'));
+  const opticsVision = require(path.join(WP_DIR, 'optics-vision.js'));
+  const micaSampler = require(path.join(WP_DIR, 'mica-sampler.js'));
+  const applier = require(path.join(WP_DIR, 'optics-vars-applier.js'));
+
+  const fullB = Buffer.byteLength(opticsCss.WALLPAPER_CSS, 'utf8');
+  const darkB = Buffer.byteLength(opticsCss.WALLPAPER_CSS_DARK, 'utf8');
+  const deltaB = fullB - darkB;
+  assert.ok(fullB < 97280, `WALLPAPER_CSS (${fullB} B) must remain < 95 KiB`);
+  assert.ok(deltaB > 0 && deltaB <= 2560, `Light CSS delta (${deltaB} B) must be >0 and <= 2.5 KB`);
+  assert.equal(opticsCss.WALLPAPER_CSS_DARK.includes('data-ag-wp-live="light"'), false, 'Dark CSS must stay 100% dark-only');
+  assert.equal(opticsCss.getWallpaperCssForMode('dark'), opticsCss.WALLPAPER_CSS_DARK);
+  assert.equal(opticsCss.getWallpaperCssForMode('light'), opticsCss.WALLPAPER_CSS);
+  assertCssHygiene(opticsCss.WALLPAPER_CSS, 'WALLPAPER_CSS');
+
+  // Light rules must never emit black text-shadow
+  const lightRules = opticsCss.WALLPAPER_CSS.split('\n').filter((r) => r.includes('data-ag-wp-live="light"')).join('\n');
+  assert.equal(/text-shadow:[^;]*(?:0,0,0|#000)/i.test(lightRules), false, 'Light wallpaper CSS must use 0 black text-shadow');
+
+  // Adaptive dark-artwork veil vs bright-artwork veil (exact signature: dna, mood, exp, isLight, wcag, surfaceMode)
+  const brightClear = opticsTokens.computeZonalSmokedGlassAlphas({ meanLuma: 0.82, p85Luma: 0.90, p15Luma: 0.72 }, 'auto', 0.72, true, true, 'clear');
+  const darkClear = opticsTokens.computeZonalSmokedGlassAlphas({ meanLuma: 0.12, p85Luma: 0.22, p15Luma: 0.05 }, 'auto', 0.72, true, true, 'clear');
+  assert.ok(brightClear.lightVeilAlpha >= 0.16 && brightClear.lightVeilAlpha <= 0.30, `Bright artwork lightVeilAlpha=${brightClear.lightVeilAlpha}`);
+  assert.ok(darkClear.lightVeilAlpha >= 0.48 && darkClear.lightVeilAlpha <= 0.68, `Dark artwork lightVeilAlpha=${darkClear.lightVeilAlpha}`);
+  assert.ok(darkClear.readingAlpha >= 0.68, `Dark artwork readingAlpha=${darkClear.readingAlpha} must protect reading column`);
+  // Real composite WCAG contrast ratio check: dark ink (#0F172A, Y=0.010) over dark art (#1A1E28, Y=0.013) through porcelain veil + reading layer (#F6F9FF, Y=0.949)
+  const effA = 1 - (1 - darkClear.lightVeilAlpha) * (1 - darkClear.readingAlpha);
+  const bgY = 0.013 * (1 - effA) + 0.949 * effA;
+  const wcagRatio = (bgY + 0.05) / (0.010 + 0.05);
+  assert.ok(wcagRatio >= 7.5, `Composite dark-art porcelain contrast (${wcagRatio.toFixed(2)}:1) must be >= 7.5:1`);
+  assert.ok(darkClear.lightVeilAlpha > brightClear.lightVeilAlpha + 0.20, 'Dark artwork must lift light veil substantially over bright artwork');
+
+  // Light Mica porcelain elevation L in [0.91, 0.965] (signature: softenMicaRgb(rgb, isTop, isLight))
+  const micaLight = micaSampler.softenMicaRgb([32, 86, 180], false, true);
+  const micaOk = opticsVision.srgbToOklch(micaLight);
+  assert.ok(micaOk.L >= 0.905 && micaOk.L <= 0.97, `Light Mica L=${micaOk.L} must stay in translucent porcelain range`);
+  assert.ok(micaOk.C <= 0.028, `Light Mica C=${micaOk.C} must stay softly desaturated`);
+
+  // Jewel-ink light prism spectrum L in [0.50, 0.59]
+  const spL = opticsVision.derivePrismSpectrumTokens([{ rgb: [64, 150, 238] }, { rgb: [232, 92, 148] }], [64, 150, 238], true, false);
+  for (const k of ['sp0', 'sp1', 'sp2', 'sp3']) {
+    const ok = opticsVision.srgbToOklch(spL[k].rgb);
+    assert.ok(ok.L >= 0.50 && ok.L <= 0.60, `Light jewel-ink ${k} L=${ok.L} must stay legible on porcelain glass`);
+  }
+
+  // optics-vars-applier in light crystal theme emits --ag-wp-veil-rgb / --ag-wp-veil-alpha onto rootEl/dimEl, 0 html.style leak
+  const { doc } = createSettingsMiniDom();
+  doc.documentElement.setAttribute('data-ag-cs-theme', 'light');
+  doc.documentElement.setAttribute('data-ag-cs-palette', 'crystal');
+  const rootProps = new Map(), dimProps = new Map(), htmlProps = new Map();
+  const mkStyle = (m) => ({ setProperty(k, v) { m.set(k, String(v)); }, removeProperty(k) { m.delete(k); }, getPropertyValue(k) { return m.get(k) || ''; } });
+  doc.documentElement.style = mkStyle(htmlProps);
+  const rootEl = Object.assign(doc.createElement('div'), { style: mkStyle(rootProps) });
+  const dimEl = Object.assign(doc.createElement('div'), { style: mkStyle(dimProps) });
+  const stageEl = Object.assign(doc.createElement('div'), { style: mkStyle(new Map()) });
+  const mediaEl = Object.assign(doc.createElement('img'), { style: mkStyle(new Map()) });
+  let styleTagCalls = 0, liveAttrSynced = 0, varsPairs = [];
+  const colorMod = require(path.join(WP_DIR, 'optics-color.js'));
+  const rt = {
+    destroyed: false, appliedCssMode: 'dark', splitPct: 50, rootEl, dimEl, stageEl, mediaEl,
+    state: { enabled: true, _hasV2: true, adaptiveTint: true },
+    layoutMetrics: { scene: 'conv', narrow: false, seatLeft: 256, seatWidth: 1024, colLeft: 80, colRight: 880, colWidth: 800, apRight: false, apSide: false, splitX: 50, plaqueLeft: 280 },
+    dnaData: { meanLuma: 0.22, p85Luma: 0.34, p15Luma: 0.08, pixelCount: 256, archetype: 'vivid', accentRgb: [58, 122, 224], swatches: [{ rgb: [58, 122, 224] }] },
+    paletteData: null,
+    curator: {
+      getThemeProfile: () => colorMod.DEFAULT_THEME_PROFILES['crystal-light'],
+      getActiveSlot: () => ({ exposure: 0.72, blurPx: 2, fit: 'cover', stage: 'melt', directorMood: 'auto', advanced: { surfaceMode: 'clear', wcagLock: true } }),
+      getCurrentMediaKey: () => 'test-dark-art',
+      isMediaCustomized: () => false,
+      detectHostThemeMeta: () => ({ theme: 'light', palette: 'crystal' }),
+    },
+    homePlaque: { sync() {} },
+    livingStage: { syncTheaterAct() {}, syncMicaLoop() {} },
+    stageBridge: { syncVisualState() {} },
+  };
+  const sCache = new Map();
+  const applyNow = applier.createCssVarsApplier({
+    win: { innerWidth: 1440, innerHeight: 900 }, doc, rt,
+    isPaused: () => false, sCacheRef: () => sCache,
+    setSD: (el, pairs, pfx = '') => { for (const [k, v] of pairs) el?.style?.setProperty?.(pfx + k, v); },
+    setAD: (el, a, v) => { if (v == null) el.removeAttribute(a); else el.setAttribute(a, String(v)); },
+    clearHProps: () => {},
+    syncVarsTag: (pairs) => { varsPairs = Array.isArray(pairs) ? pairs : []; },
+    syncDockOpenAttr: () => {},
+    syncWpLiveAttr: () => { liveAttrSynced++; doc.documentElement.setAttribute('data-ag-wp-live', 'light'); },
+    syncBrandPriorityVars: () => {},
+    resetStageTransform: () => {},
+    emitVars: () => {},
+    ensureStyleTag: () => { styleTagCalls++; rt.appliedCssMode = 'light'; },
+    syncParallaxListener: () => {},
+  });
+  applyNow();
+  assert.equal(styleTagCalls, 1, 'Switching to light profile must call ensureStyleTag() to inject light Luminous Veil CSS');
+  assert.equal(liveAttrSynced, 1, 'applyCssVarsNow must sync data-ag-wp-live');
+  assert.equal(doc.documentElement.getAttribute('data-ag-wp-live'), 'light');
+  assert.ok(rootProps.get('--ag-wp-veil-rgb') || dimProps.get('--ag-wp-veil-rgb'), 'rootEl/dimEl must carry --ag-wp-veil-rgb in light mode');
+  assert.ok(Number(rootProps.get('--ag-wp-veil-alpha') || dimProps.get('--ag-wp-veil-alpha')) >= 0.30, 'rootEl/dimEl must carry calibrated --ag-wp-veil-alpha');
+  assert.ok(varsPairs.some(([k]) => k === 'prism-0' || k === 'titlebar-overlay-fg'), 'Vars stylesheet must emit light prism/titlebar tokens');
+  assert.equal([...htmlProps.keys()].some((k) => k.startsWith('--ag-prism-wp-') || k.startsWith('--ag-wp-veil-')), false, 'Must never write --ag-prism-wp-* or --ag-wp-veil-* onto html.style');
+  assert.ok(htmlProps.get('--ag-wp-glass-rgb'), 'Light glass rgb must be emitted onto root glass tokens');
+});
+
+test('2. 1A + 1C: Reduced-Motion pause banner + 1-click resume & light-mode badge/whisper in Wallpaper tabs', async () => {
+  let rmPaused = true;
+  const patches = [];
+  const toasts = [];
+  const { doc, sandbox } = loadDockScripts([
+    ...I18N_FILES, 'dock-ui-kit.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
+  ], {
+    __agPrismWallpaper: {
+      getState: () => ({ enabled: true, pausedByReducedMotion: rmPaused, ignoreReducedMotion: !rmPaused }),
+    },
+  });
+  doc.documentElement.setAttribute('data-ag-cs-theme', 'light');
+  const mod = sandbox.__agPrismDockModules.wallpaper;
+  const ctx = {
+    doc, win: sandbox, lang: 'en',
+    state: {
+      theme: 'light', activeSubtab: 'optics',
+      config: { ignoreReducedMotion: false },
+      wallpaper: { enabled: true, slots: { dark: { source: { kind: 'builtin', builtinId: 'aurora-mist' }, opacity: 0.72, blur: 2 } } },
+    },
+    t: mkT(sandbox, 'en'),
+    toast: (msg, kind) => toasts.push({ msg, kind }),
+    patchConfig: async (p) => { patches.push(p); if (p.ignoreReducedMotion) rmPaused = false; return { ok: true }; },
+    callWallpaper: async () => ({ ok: true }),
+    onTabCleanup: () => {},
+    refresh: () => {},
+  };
+  const host = doc.createElement('div');
+  mod.render(host, ctx);
+
+  // 1C light mode badge & optics veil whisper visible when enabled + host light
+  const lightBadge = byTestId(host, 'prism-wp-light-badge');
+  assert.ok(lightBadge && !lightBadge.hidden, 'Light mode badge must be visible in light host with wallpaper on');
+  const veilHint = byTestId(host, 'prism-wp-light-veil-hint');
+  assert.ok(veilHint, 'Optics subtab must render wpLightVeilHint whisper in light mode');
+
+  // 1A reduced-motion pause banner & 1-click resume
+  const rmBanner = byTestId(host, 'prism-wp-rm-banner');
+  assert.ok(rmBanner && !rmBanner.hidden, 'Reduced-Motion pause banner must mount when pausedByReducedMotion=true');
+  const resumeBtn = byTestId(host, 'prism-wp-rm-resume');
+  assert.ok(resumeBtn, 'Resume button must exist inside reduced-motion banner');
+  resumeBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(patches.some((p) => p.ignoreReducedMotion === true), true, 'Clicking resume must patch ignoreReducedMotion: true');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-ignore-rm'), '1', 'Clicking resume must set data-ag-cs-ignore-rm="1"');
+  assert.equal(rmBanner.hidden, true, 'Banner must hide immediately after resume');
+  assert.equal(toasts.some((t) => t.kind === 'ok'), true, 'Resume must emit ok toast');
+});
+
+test('3. 1B (#391): Missing FFmpeg / WE guidance cards in dock-we-props.js & dock-wp-gallery.js (0 fake green toast)', async () => {
+  const copied = [];
+  const toasts = [];
+  let ffmpegReady = false;
+  const { doc, sandbox } = loadDockScripts([
+    ...I18N_FILES, 'dock-ui-kit.js', 'dock-we-props-parser.js', 'dock-we-props.js',
+    'dock-wp-gallery-filter.js', 'dock-wp-gallery.js',
+  ], {
+    navigator: { platform: 'Win32', clipboard: { writeText: async (s) => copied.push(s) } },
+  });
+
+  // 3A) dock-we-props.js missing FFmpeg -> guide card with winget command -> Copy -> Recheck -> Ready
+  const weProps = sandbox.__agPrismDockWeProps;
+  const weHost = doc.createElement('div');
+  const weCtx = {
+    doc, win: sandbox, lang: 'en',
+    t: mkT(sandbox, 'en'),
+    toast: (msg, kind) => toasts.push({ msg, kind }),
+  };
+  weProps.renderSceneTab(weHost, weCtx, {
+    installed: true,
+    steamItem: { id: '3001', title: 'Sakura Shrine', type: 'scene' },
+    slotKey: 'dark',
+    callWp: async (act) => {
+      if (act === 'we-scene-env') return { ok: true, weFound: true, ffmpegFound: ffmpegReady, readyToRender: ffmpegReady, platform: 'win32' };
+      if (act === 'we-scene-props') return { ok: true, properties: [], activeMode: 'baked', renderStatus: { state: 'idle' } };
+      return { ok: true };
+    },
+  });
+  await new Promise((r) => setTimeout(r, 25));
+  const weGuide = byTestId(weHost, 'prism-we-env-guide');
+  assert.ok(weGuide, 'dock-we-props must render prism-we-env-guide when ffmpegFound=false');
+  const cmdEl = byTestId(weHost, 'prism-we-install-cmd');
+  assert.ok(cmdEl && cmdEl.textContent.includes('winget install Gyan.FFmpeg'), 'Win32 install command must be winget install Gyan.FFmpeg');
+  byTestId(weHost, 'prism-we-copy-cmd').click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(copied[0], 'winget install Gyan.FFmpeg');
+  ffmpegReady = true;
+  byTestId(weHost, 'prism-we-recheck-env').click();
+  await new Promise((r) => setTimeout(r, 25));
+  const weGuideAfter = byTestId(weHost, 'prism-we-env-guide');
+  assert.equal(Boolean(weGuideAfter && !weGuideAfter.hidden && weGuideAfter.children.length > 0), false, 'Guide card must hide and clear once recheck succeeds');
+  const badge = byTestId(weHost, 'prism-we-env-badge');
+  assert.ok(badge && badge.classList.contains('is-ok'), 'Env badge must switch to is-ok after recheck passes');
+
+  // 3B) dock-wp-gallery.js select-steam returns ffmpeg_not_found -> 0 green ok toast, dismissible guide card with macOS brew command
+  toasts.length = 0;
+  const gal = sandbox.__agPrismDockWpGallery;
+  const gHost = doc.createElement('div');
+  const gCtx = {
+    doc, win: sandbox, lang: 'en',
+    state: {
+      open: true, activeTab: 'wallpaper',
+      config: {},
+      wallpaper: {
+        enabled: true,
+        steam: { authorized: true, authorizedRoot: '/steam', scanned: true, items: [{ id: '9001', title: 'Neon Rain', type: 'scene' }] },
+        slots: { dark: { source: { kind: 'builtin', builtinId: 'aurora-mist' } } },
+      },
+    },
+    t: mkT(sandbox, 'en'),
+    toast: (msg, kind) => toasts.push({ msg, kind }),
+    callDock: async () => ({ ok: true, packs: [{ id: 'wallpaper-scene-engine', installed: true, status: 'ready' }] }),
+    callWallpaper: async (act) => {
+      if (act === 'select-steam') return { ok: false, code: 'ffmpeg_not_found', platform: 'darwin' };
+      if (act === 'we-scene-env') return { ok: true, weFound: true, ffmpegFound: false, readyToRender: false, platform: 'darwin' };
+      return { ok: true };
+    },
+    refresh: () => {},
+  };
+  const bridge = {
+    GOLDEN_WORLDS: [{ id: 'aurora-mist', tKey: 'wpWorldAurora', fb: 'Aurora', grad: '' }],
+    state: { subtab: 'gallery', localFilter: 'all', dlcOk: true, dlcChk: true, dlcStatus: 'ready', steamItems: [], steamCandidates: [] },
+    tx: (c, k, fb) => c.t(k, fb),
+    mk: (c, tag, props, kids) => sandbox.__agPrismDockUiKit.mk(c, tag, props, kids),
+    clearNode: (n) => { while (n.children.length) n.removeChild(n.children[0]); },
+    baseName: (p) => String(p || '').split(/[\\/]/).pop() || '',
+    normPath: (p) => String(p || '').toLowerCase(),
+    getWp: (c) => ({ wp: c.state.wallpaper, cfg: c.state.wallpaper }),
+    resolveSlotKey: () => 'dark',
+    getSlotCfg: (cfg) => cfg.slots.dark,
+    buildThumbUrl: () => '',
+    buildMasterUrl: () => '',
+    syncResp: () => {},
+    callWp: async (c, act, p) => c.callWallpaper(act, p),
+    makeSeg: (c) => sandbox.__agPrismDockUiKit.mk(c, 'div', { class: 'seg-group' }, []),
+    syncActiveSelection: () => {},
+  };
+  gal.renderGallery(gHost, gCtx, bridge);
+  await new Promise((r) => setTimeout(r, 15));
+  const steamCard = byTestId(gHost, 'prism-wp-steam-item-9001');
+  assert.ok(steamCard, 'Steam scene card must render');
+  steamCard.click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(toasts.some((t) => t.kind === 'ok'), false, 'Missing dependency must NEVER fire a fake green ok toast');
+  const depCard = byTestId(gHost, 'prism-wp-dep-error');
+  assert.ok(depCard, 'Gallery must mount dismissible prism-wp-dep-error card on ffmpeg_not_found');
+  assert.ok(byTestId(gHost, 'prism-wp-dep-install-cmd').textContent.includes('brew install ffmpeg'), 'macOS command must be brew install ffmpeg');
+  const closeBtn = findAll(depCard, (n) => n.classList?.contains('dock-toast-close'))[0];
+  assert.ok(closeBtn, 'Dep error card must have [x] dismiss button');
+  closeBtn.click();
+  assert.equal(Boolean(byTestId(gHost, 'prism-wp-dep-error')), false, 'Clicking [x] must dismiss dep error card');
+});
+
+test('4. 2A AI Tab: Ch11 4-pill TTL + Ch23 Prompt Enhancer prefs get/save roundtrip', async () => {
+  const patches = [];
+  const rpcCalls = [];
+  const { doc, sandbox } = loadDockScripts([
+    ...I18N_FILES, 'dock-bridges.js', 'dock-ui-kit.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
+  ]);
+  const aiMod = sandbox.__agPrismDockModules.ai;
+  const ctx = {
+    doc, win: sandbox, lang: 'en',
+    state: {
+      config: {
+        thoughtTranslate: 'on',
+        inputSuggester: 'on',
+        suggesterCacheTtlMinutes: 15,
+        promptEnhancer: 'on',
+      },
+    },
+    t: mkT(sandbox, 'en'),
+    toast: () => {},
+    patchConfig: async (p) => { patches.push(p); Object.assign(ctx.state.config, p); return { ok: true }; },
+    callDock: async (act, payload) => {
+      rpcCalls.push({ act, payload });
+      if (act === 'ai-profiles-list') return { ok: true, activeId: '', profiles: [] };
+      if (act === 'thought-cache-stats') return { ok: true, count: 4, bytes: 2048 };
+      if (act === 'suggester-cache-stats') return { ok: true, count: 2, bytes: 1024 };
+      if (act === 'prompt-enhancer-prefs-get') return { ok: true, defaultPreset: 'architecture', includeRecentContext: false, recentContextCount: 3 };
+      if (act === 'prompt-enhancer-prefs-save') return { ok: true, ...payload };
+      return { ok: true };
+    },
+    onTabCleanup: () => {},
+    refresh: () => {},
+  };
+  const host = doc.createElement('div');
+  aiMod.render(host, ctx);
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Ch11 4-pill TTL
+  const ttl30 = byTestId(host, 'prism-ai-suggester-ttl-30');
+  assert.ok(ttl30, 'Ch11 TTL must render 4-pill buttons including 30m');
+  ttl30.click();
+  await new Promise((r) => setTimeout(r, 15));
+  const ttlSave = rpcCalls.find((c) => c.act === 'suggester-prefs-save');
+  assert.ok(ttlSave && ttlSave.payload.ttlMinutes === 30, 'Clicking 30m pill must call suggester-prefs-save with ttlMinutes: 30');
+
+  // Ch23 Prompt Enhancer prefs hydrated & saved
+  const pePreset = byTestId(host, 'prism-ai-pe-preset');
+  const peRecent = byTestId(host, 'prism-ai-pe-recent-ctx');
+  assert.ok(pePreset && peRecent, 'Ch23 Prompt Enhancer preset & recent context controls must mount');
+  assert.equal(rpcCalls.some((c) => c.act === 'prompt-enhancer-prefs-get'), true, 'AI tab must fetch prompt-enhancer-prefs-get');
+  const debugBtn = findAll(pePreset, (n) => n.getAttribute?.('data-value') === 'debug')[0];
+  assert.ok(debugBtn, 'Ch23 preset group must contain debug option');
+  debugBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  const saveCall1 = rpcCalls.find((c) => c.act === 'prompt-enhancer-prefs-save');
+  assert.ok(saveCall1 && saveCall1.payload.defaultPreset === 'debug', 'Selecting debug preset must call prompt-enhancer-prefs-save');
+  peRecent.click();
+  await new Promise((r) => setTimeout(r, 15));
+  const saveCall2 = [...rpcCalls].reverse().find((c) => c.act === 'prompt-enhancer-prefs-save');
+  assert.ok(saveCall2 && saveCall2.payload.includeRecentContext === true && saveCall2.payload.recentContextCount === 3, 'Toggling recent context must save includeRecentContext: true, recentContextCount: 3');
+});
+
+test('5. 2B (#373): Conditional Ad Astra Synergy (0 DOM & 0 search when absent; host <-> preAstraPalette roundtrip + live observer)', async () => {
+  const patches = [];
+  const cleanups = [];
+  let observerCb = null;
+  let disconnected = false;
+  class FakeMutationObserver {
+    constructor(cb) { observerCb = cb; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  }
+  const { doc, sandbox } = loadDockScripts([
+    ...I18N_FILES, 'dock-ui-kit.js', 'dock-tab-appearance.js',
+  ], { MutationObserver: FakeMutationObserver });
+  const appMod = sandbox.__agPrismDockModules.appearance;
+  let refreshCount = 0;
+  const ctx = {
+    doc, win: sandbox, lang: 'en',
+    state: {
+      config: { palette: 'obsidian', preAstraPalette: '', accentTone: 'auto', ambientIntensity: 'normal', uiFontSize: 'normal', themeOverride: 'auto' },
+      wallpaper: { enabled: false },
+    },
+    t: mkT(sandbox, 'en'),
+    toast: () => {},
+    patchConfig: async (p) => { patches.push(p); Object.assign(ctx.state.config, p); return { ok: true }; },
+    onTabCleanup: (fn) => cleanups.push(fn),
+    refresh: () => { refreshCount++; },
+  };
+
+  // Case 1: Ad Astra absent -> 0 DOM, 0 search items
+  const hostOff = doc.createElement('div');
+  appMod.render(hostOff, ctx);
+  assert.equal(Boolean(byTestId(hostOff, 'prism-astra-synergy-card')), false, 'Must render 0 Ad Astra DOM when data-astra-engine is absent');
+  const searchOff = appMod.getSearchItems(ctx);
+  assert.equal(searchOff.some((s) => String(s.key || s.id).includes('astra')), false, 'Must emit 0 Ad Astra search items when absent');
+
+  // Verify single-row 5-dot accent & 4-col ambient
+  const row5 = findAll(hostOff, (n) => n.classList?.contains('is-row-5'));
+  const dots = findAll(hostOff, (n) => n.classList?.contains('accent-dot'));
+  assert.equal(row5.length >= 1, true, 'accentTone must render .is-row-5 single-row container');
+  assert.equal(dots.length, 5, 'accentTone must render 5 compact micro-dot pills');
+
+  // Late attribute mutation triggers refresh & cleanup disconnects observer
+  doc.documentElement.setAttribute('data-astra-engine', 'on');
+  observerCb?.();
+  assert.ok(refreshCount >= 1, 'Late data-astra-engine mutation must trigger refresh');
+  for (const fn of cleanups) fn();
+  assert.equal(disconnected, true, 'onTabCleanup must disconnect MutationObserver');
+
+  // Case 2: Ad Astra present -> mounts top card, ON saves preAstraPalette & switches to host, OFF restores obsidian
+  const hostOn = doc.createElement('div');
+  appMod.render(hostOn, ctx);
+  const astraCard = byTestId(hostOn, 'prism-astra-synergy-card');
+  assert.ok(astraCard, 'Ad Astra synergy card must mount when data-astra-engine is present');
+  assert.equal(appMod.getSearchItems(ctx).some((s) => String(s.key || s.id).includes('astra')), true, 'Search index must include Ad Astra when present');
+
+  const sw = byTestId(hostOn, 'prism-astra-synergy-switch');
+  assert.ok(sw, 'Ad Astra toggle switch must exist');
+  sw.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(ctx.state.config.palette, 'host', 'Turning Ad Astra synergy ON must set palette: host');
+  assert.equal(ctx.state.config.preAstraPalette, 'obsidian', 'Turning Ad Astra synergy ON must save preAstraPalette');
+
+  // Re-render in ON state and toggle OFF
+  const hostOn2 = doc.createElement('div');
+  appMod.render(hostOn2, ctx);
+  byTestId(hostOn2, 'prism-astra-synergy-switch').click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(ctx.state.config.palette, 'obsidian', 'Turning Ad Astra synergy OFF must restore preAstraPalette');
+});
+
+test('6. Four Zeros monochrome Prism Dock CSS hygiene & token bridge', () => {
+  const files = ['dock-tokens.css', 'dock-layout.css', 'dock-components.css'];
+  assertFileHygiene(files.map((name) => path.join(DOCK_DIR, name)));
+  for (const name of files) {
+    assertCssHygiene(fs.readFileSync(path.join(DOCK_DIR, name), 'utf8'), name);
+  }
+  const tokens = fs.readFileSync(path.join(DOCK_DIR, 'dock-tokens.css'), 'utf8');
+  assert.ok(tokens.includes('--ag-prism-bg-canvas'), 'dock-tokens.css must bridge --ag-prism-* neutral charcoal tokens');
+  assert.ok(tokens.includes('--prism-blade-glow: transparent'), 'Four Zeros: rail blade glow must be transparent');
+  assert.ok(tokens.includes('--rail-active-bg: rgba(255, 255, 255, 0.06)'), 'Four Zeros: rail active pill must be calm 6% neutral grey');
+  assert.equal(/oklch\([^)]*260\)/i.test(tokens), false, 'Four Zeros: legacy hue 260 blue-grey must be purged from dock-tokens.css');
+
+  const comp = fs.readFileSync(path.join(DOCK_DIR, 'dock-components.css'), 'utf8');
+  assert.ok(comp.includes('.dock-guide-card') && comp.includes('.dock-guide-cmd'), 'dock-components.css must define matte guide card styles');
+  assert.ok(comp.includes('.seg-group.is-row-5') && comp.includes('.accent-dot'), 'dock-components.css must define single-row 5-dot accent styles');
+  assert.ok(comp.includes('.dock-mod-card') && comp.includes('.dock-mod-dlc-tree'), 'dock-components.css must define flat matte module card & DLC tree');
+});

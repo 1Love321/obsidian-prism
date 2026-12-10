@@ -34,7 +34,7 @@ function renderOptics(ct,x,ws,svW){
     const iT=kd==='toggle';let cur=iT?!!s.v:s.v,sup=0,rw=null;
     const ap=(nx)=>{cur=iT?!!nx:String(nx);if(!rw)return;const el=iT?((sw)=>sw&&(sw.getAttribute?.('aria-checked')==='true')!==cur?sw:null)(rw.querySelector?.('.prism-switch')):Array.from(rw.querySelectorAll?.('.seg-btn')||[]).find((b)=>b.getAttribute?.('data-value')===cur);if(el){sup=1;try{el.click();}finally{sup=0;}}syR(rw,cur,s.d);};
     const bs={key:s.k,title:s.l,defaultValue:s.d,slotKey:sk,onChange:(n)=>{if(!sup){cur=iT?!!n:String(n);syR(rw,cur,s.d);void svK(s.k,cur,s.bp(cur));}},onReset:(d)=>{ap(iT?!!d:d);void rstF(s.k,s.f,cur,s.bp);}};
-    rw=iT?k.toggleRow(x,{...bs,checked:cur,testId:s.id}):k.segmentRow(x,{...bs,value:cur,stacked:true,rowClass:'ctrl-row prism-row',segClass:'seg-group prism-seg',btnClass:'seg-btn',testIdPrefix:s.tp,options:s.os});
+    rw=iT?k.toggleRow(x,{...bs,checked:cur,testId:s.id}):k.segmentRow(x,{...bs,value:cur,stacked:true,rowClass:'ctrl-row prism-row',segClass:s.sc||'seg-group prism-seg',btnClass:'seg-btn',testIdPrefix:s.tp,options:s.os});
     syR(rw,cur,s.d);up[s.f]=ap;return rw;
   };
   const mS=(f,tk,mn,mx,st0,d,fm,bp)=>{
@@ -44,7 +44,7 @@ function renderOptics(ct,x,ws,svW){
     syR(rw,v[f],d);up[f]=ap;return rw;
   };
   const mO=(s)=>s.split(' ').map((p)=>{const[va,lk]=p.split(':');return{value:va,label:tx(x,lk)};});
-  const mdR=mC('seg',{k:'wp.directorMood',f:'directorMood',v:v.directorMood,d:'auto',l:tx(x,'wpOpticsMood'),tp:'prism-wp-mood',os:mO('auto:wpMoodAuto editorial:wpMoodEditorial focus:wpMoodFocus immersive:wpMoodImmersive'),bp:(n)=>({enabled:true,...pre(),...sm,directorMood:n})});
+  const mdR=mC('seg',{k:'wp.directorMood',f:'directorMood',v:v.directorMood,d:'auto',l:tx(x,'wpOpticsMood'),tp:'prism-wp-mood',sc:'seg-group prism-seg is-row-4',os:mO('auto:wpMoodAuto editorial:wpMoodEditorial focus:wpMoodFocus immersive:wpMoodImmersive'),bp:(n)=>({enabled:true,...pre(),...sm,directorMood:n})});
   const stR=mC('seg',{k:'wp.stage',f:'stage',v:v.stage,d:'melt',l:tx(x,'wpOpticsStage'),tp:'prism-wp-stage',os:mO('melt:wpStageMelt island:wpStageIsland aperture:wpStageAperture'),bp:(n)=>({enabled:true,...pre(),...sm,stage:n})});
   const atR=mC('toggle',{k:'wp.adaptiveTint',f:'adaptiveTint',v:v.adaptiveTint,d:true,l:tx(x,'wpAdaptiveTint'),id:'prism-wp-adaptive-tint',bp:(n)=>({adaptiveTint:n})});
   const baR=mC('toggle',{k:'wp.bottomAura',f:'bottomAura',v:v.bottomAura,d:true,l:tx(x,'wpBottomAura'),id:'prism-wp-bottom-aura',bp:(n)=>({...sm,advanced:{bottomAura:n}})});
@@ -55,8 +55,10 @@ function renderOptics(ct,x,ws,svW){
     if(!Fn(x.callWallpaper)||b?.disabled)return;if(b){b.disabled=true;b.classList?.add('is-loading');}
     try{const r=await x.callWallpaper('reset-media-preset',sm);if(r&&r.ok!==false){const nc=O(r.config)?r.config:{...cfg,slots:{...(cfg.slots||{}),[sk]:{}}},ns=O(nc.slots?.[sk])?nc.slots[sk]:{},nv=exV(nc,ns);Object.assign(cfg,nc);Object.assign(sc,ns);if(O(x.state?.wallpaper))x.state.wallpaper={...x.state.wallpaper,config:nc,...nc};pub({config:nc,slots:nc.slots});for(const[fk,fn]of Object.entries(up))if(nv[fk]!==void 0)fn(nv[fk]);x.toast?.(tx(x,'statusSaved'),'ok');}else sE(x,r||{error:'config_write_failed'});}catch(e){sE(x,e||{offline:true});}finally{if(b){b.disabled=false;b.classList?.remove('is-loading');}}
   }});
+  const isLightMode=(()=>{try{const h=(x.doc||x.win?.document||G.document)?.documentElement;const a=h?.getAttribute?.('data-ag-cs-theme')||h?.getAttribute?.('data-ag-wp-live');if(a==='light'||a==='dark')return a==='light';}catch{}return x?.state?.theme==='light';})();
+  const lightNote=isLightMode?k.mk(x,'div',{class:'dock-notice-soft',text:tx(x,'wpLightVeilHint'),attrs:{'data-testid':'prism-wp-light-veil-hint'}}):null;
   const sec=(id,tk,ch)=>k.section(x,{id,title:tx(x,tk),children:ch.filter(Boolean)});
-  const body=k.mk(x,'div',{class:'wp-subtab-body',attrs:{'data-subtab':'optics','data-slot':sk}},[sec('wp-optics-director','wallpaper.opticsDirectorTitle',[mdR,stR,...sls,ftR]),sec('wp-optics-playback','wallpaper.opticsPlaybackTitle',[atR,baR,psR,rpR])]);
+  const body=k.mk(x,'div',{class:'wp-subtab-body',attrs:{'data-subtab':'optics','data-slot':sk}},[sec('wp-optics-director','wallpaper.opticsDirectorTitle',[lightNote,mdR,stR,...sls,ftR]),sec('wp-optics-playback','wallpaper.opticsPlaybackTitle',[atR,baR,psR,rpR])]);
   ct?.appendChild?.(body);return body;
 }
 function getOpticsSearchItems(x){

@@ -129,12 +129,21 @@ function sD(c,wp,cfg,eff){
   ui.lastPreview={kind,key,tu,poster,isVideo,grad,nm,w};
   return out;
 }
+const isHostLight=(c)=>{try{const h=c?.doc?.documentElement;const a=h?.getAttribute?.('data-ag-cs-theme')||h?.getAttribute?.('data-ag-wp-live');if(a==='light'||a==='dark')return a==='light';}catch{}return c?.state?.theme==='light'||c?.state?.resolvedTheme==='light';};
+const isRmPaused=(c,cfg)=>{
+  if(!cfg?.enabled)return false;
+  if(c?.state?.config?.ignoreReducedMotion===true||c?.doc?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm')==='1')return false;
+  const wc=c?.win?.__agPrismWallpaper||gw('__agPrismWallpaper');
+  try{const st=Fn(wc?.getState)?wc.getState():null;if(st&&st.pausedByReducedMotion===true&&!st.ignoreReducedMotion)return true;}catch{}
+  return false;
+};
 function apStrip(c,st,d,eff){
   if(!st)return;const sw=qs(st,tdS('master-enabled')),rb=qs(st,'.dock-reset-btn'),cs=qs(st,tdS('current-strip'));
   if(cs)cs.setAttribute?.('data-slot',eff);
   if(sw){if('checked'in sw)sw.checked=d.en;sw.setAttribute?.('aria-checked',d.en?'true':'false');sw.classList?.toggle?.('is-on',d.en);}
   if(rb){rb.hidden=!d.en;rb.classList?.toggle?.('is-modified',d.en);}
   const ne=qs(st,'.wp-strip-name');if(ne){ne.textContent=d.nm;ne.setAttribute?.('title',d.nm);}
+  const lb=qs(st,tdS('light-badge'));if(lb){const showL=Boolean(d.en&&isHostLight(c));lb.hidden=!showL;lb.textContent=tx(c,'wpLightModeBadge');}
   const tm=qs(st,'.wp-thumb-mini');if(!tm)return;
   tm.setAttribute?.('data-wp-preview-key',d.key||'');
   tm.setAttribute?.('data-wp-preview-kind',d.kind||'');
@@ -236,7 +245,8 @@ function render(box,c){
   if(/^(?:gallery|optics|scene)$/.test(c.state?.activeSubtab||''))ui.subtab=c.state.activeSubtab;
   if(ui.subtab==='scene'&&!sn.isScene){ui.subtab='gallery';c.onSubtabChange?.('gallery');}
   const d=sD(c,wp,cfg,eff),{sc,it}=d,lb=cfg.library,mp=(a,f)=>A(a)?a.map(f):'';
-  const sig=[nP(c.lang||c.state?.lang||''),eff,ui.localFilter,+ui.dlcOk,ui.dlcStatus||'',+sn.isScene,ui.steamCandidates.length,cfg.steam?.authorizedRoot||wp.steam?.authorizedRoot||'',mp(lb?.recent,(x)=>x?.id),mp(lb?.favorites,(x)=>x),mp(it,(x)=>x?.id+':'+x?.type),ui.loadErr?'err':''].join('|');
+  const rmP=isRmPaused(c,cfg),hostL=isHostLight(c);
+  const sig=[nP(c.lang||c.state?.lang||''),eff,ui.localFilter,+ui.dlcOk,ui.dlcStatus||'',+sn.isScene,+rmP,+hostL,ui.steamCandidates.length,cfg.steam?.authorizedRoot||wp.steam?.authorizedRoot||'',mp(lb?.recent,(x)=>x?.id),mp(lb?.favorites,(x)=>x),mp(it,(x)=>x?.id+':'+x?.type),ui.loadErr?'err':''].join('|');
   if(box===ui.box&&ui.lastSub===ui.subtab&&ui.subtab==='gallery'&&!ui.loadErr&&ui.rSig===sig&&qs(box,stSel)&&qs(box,tdS('gallery-host'))&&qs(box,tdS('zone-light'))){
     setCommitted(c,wp,cfg);syncActiveSelection(c);gal()?.syncFooter?.(c,bridge);return;
   }
@@ -288,17 +298,41 @@ function render(box,c){
     syncActiveSelection(c);c.refresh?.({preserveScroll:true});
   };
   ui.subBarHost=dv(c,'wp-subtabs-host',[buildSubTabs(c,kit,sn.isScene)],'subtabs');
+  const lightBadge=mk(c,'span',{class:'micro-badge',text:tx(c,'wpLightModeBadge'),hidden:!(d.en&&hostL),...td('light-badge')});
   const stEl=ui.stickyEl=kit.section(c,{
     id:'wp-sticky',className:'dock-group is-subdominant wp-sticky-card',attrs:td('sticky'),
     children:[
       kit.toggleRow(c,{key:'wp.enabled',title:tx(c,'wpMasterEnable'),checked:d.en,defaultValue:false,slotKey:eff,testId:'prism-wp-master-enabled',onChange:sv,onReset:sv}),
-      dv(c,'wp-current-strip',[dv(c,'wp-thumb-mini',null,{'aria-hidden':'true'}),dv(c,'wp-strip-meta',[dv(c,'wp-strip-top',[dv(c,'wp-strip-titles wp-strip-info',[mk(c,'span',{class:'wp-strip-name'})])])])],{...td('current-strip'),'data-slot':eff}),
+      dv(c,'wp-current-strip',[dv(c,'wp-thumb-mini',null,{'aria-hidden':'true'}),dv(c,'wp-strip-meta',[dv(c,'wp-strip-top',[dv(c,'wp-strip-titles wp-strip-info',[mk(c,'span',{class:'wp-strip-name'})]),lightBadge])])],{...td('current-strip'),'data-slot':eff}),
       ui.subBarHost,
     ],
   });
   apStrip(c,stEl,d,eff);
   if(stEl?.style)Object.assign(stEl.style,{position:'sticky',top:'0',zIndex:'6'});
   box.appendChild(stEl);
+  if(rmP){
+    let rmCard=null;
+    const onResume=async()=>{
+      const h=c?.doc?.documentElement,w=c?.win||G;
+      try{h?.setAttribute?.('data-ag-cs-ignore-rm','1');}catch{}
+      if(O(c?.state?.config))c.state.config.ignoreReducedMotion=true;
+      if(rmCard)rmCard.hidden=true;
+      try{await Promise.resolve(c.patchConfig?.({ignoreReducedMotion:true}));}catch{}
+      try{const CE=w?.CustomEvent||(typeof CustomEvent==='function'?CustomEvent:null);w?.dispatchEvent?.(CE?new CE('ag-prism-rm-change',{detail:{ignoreReducedMotion:true}}):{type:'ag-prism-rm-change'});}catch{}
+      c.toast?.(tx(c,'wpRmResumedToast'),'ok');
+    };
+    rmCard=dv(c,'dock-guide-card',[
+      dv(c,'dock-guide-head',[mk(c,'span',{class:'dock-guide-title',text:tx(c,'wpRmTitle')})]),
+      mk(c,'p',{class:'ctrl-desc',text:tx(c,'wpRmDesc')}),
+      dv(c,'dock-btn-row',[bt(c,'btn-primary dock-btn-sm',tx(c,'wpRmResumeBtn'),()=>void onResume(),'rm-resume')]),
+    ],{role:'status',...td('rm-banner')});
+    box.appendChild(rmCard);
+  }
+  const wEvt=c?.win||G;
+  if(Fn(wEvt?.addEventListener)){
+    const onRmEvt=()=>{if(ui.box===box&&ui.renderGen===gen)render(box,c);};
+    try{wEvt.addEventListener('ag-prism-rm-change',onRmEvt);c.onTabCleanup?.(()=>{try{wEvt.removeEventListener('ag-prism-rm-change',onRmEvt);}catch{}});}catch{}
+  }
   if(ui.loadErr&&!ui.hydrated){
     const rty=()=>{ui.loadErr=null;ui.hydrated=ui.hydrating=false;if(ui.box)render(ui.box,c);};
     box.appendChild(Fn(kit?.loadErrCard)?kit.loadErrCard(c,ui.loadErr,rty,'prism-wp-load-error','prism-wp-load-retry'):dv(c,'dock-human-error',[dv(c,'err-what',null,{text:tx(c,'loadFailed')}),bt(c,'btn-subtle dock-btn-sm',tx(c,'errAct.retry'),rty,'load-retry')],{role:'alert',...td('load-error')}));

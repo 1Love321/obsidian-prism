@@ -10,6 +10,8 @@
   const WP_1 = `html${_L}`, WP_2 = `html${_L.repeat(2)}`;
   const WP_D1 = 'html[data-ag-wp-live="dark"]', WP_D2 = `${WP_D1}${_L}`, WP_D3 = `${WP_D1}${_L.repeat(2)}`;
   const WP_D4 = `${WP_D1}${_L.repeat(3)}`, WP_D7 = `${WP_D1}${_L.repeat(6)}`, WP_D9 = `${WP_D1}${_L.repeat(8)}`;
+  const WP_L1 = 'html[data-ag-wp-live="light"]', WP_L4 = `${WP_L1}${_L.repeat(3)}`;
+  const L_GLASS = 'var(--ag-wp-glass-rgb,246,249,255)';
   const WP_D7_THINK = `${WP_D7}[data-ag-wp-act="agentic-thinking"]`, WP_TINT_D2 = `${WP_D2}[data-ag-wp-tint="1"]`;
 
   const GUIDE_D = 'var(--ag-wp-prism-0-rgb,148,163,184)';
@@ -58,6 +60,9 @@
       `& ${SCROLL_INSET}{&::-webkit-scrollbar-thumb{background:rgba(148,163,184,.16)!important;border-radius:999px!important;transition:background .16s!important}&:hover::-webkit-scrollbar-thumb{background:rgba(${GUIDE_D},.46)!important}}}`,
     `${WP_D3} ${CODE_SCOPE}{& :is(code,.ag-prism-thought-code){background:rgba(255,255,255,0.09) !important;${BLUR_NONE}border:1px solid #ffffff1a!important;border-radius:4px!important;box-shadow:none!important;color:#E8EEF8!important;opacity:1!important;text-shadow:none!important}& pre :is(code,.ag-prism-thought-code){background-color:transparent !important;background-image:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;color:inherit!important}}`,
     `${WP_D2} ${MD_SCOPE} :is(table,table.md-table-el){background:rgba(10,13,20,.44)!important;${BLUR_NONE}border:0!important;box-shadow:none!important;border-radius:8px!important}`,
+
+    // Light-Mode Luminous Veil Secondary Stream (~290 B; crisp dark ink, 0 black text-shadow)
+    `${WP_L1}{& :is([data-testid="thinking-collapsible-trigger"],[data-testid="worked-for-collapsible"]){color:#334155!important;text-shadow:none!important}& :is([data-step-index] .rounded-xl.border,[data-markdown-root] table){background:rgba(${L_GLASS},.78)!important;border:1px solid rgba(15,23,42,.08)!important;color:#1e293b!important;text-shadow:none!important}& [data-markdown-root] code{background:rgba(15,23,42,.06)!important;color:#0f172a!important}}`,
   ];
 
   const exported = { SECONDARY_CSS_RULES };
