@@ -100,7 +100,7 @@
 .seg-group.is-row-5 button,.dock-segment.is-row-5 button{height:28px;min-height:28px;padding:0 3px;font-size:11px;gap:4px;white-space:nowrap}
 .accent-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;border:1px solid rgba(255,255,255,0.22)}
 :host([data-theme="light"]) .accent-dot{border-color:rgba(15,23,42,0.16)}
-@container dock-main (max-width: 395px){
+@container dock-main (max-width: 345px){
   .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) :is(.seg-group.is-row-4,.dock-segment.is-row-4,.seg-group.is-row-5,.dock-segment.is-row-5){display:flex;flex-wrap:wrap;gap:3px}
   .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) :is(.seg-group.is-row-4,.dock-segment.is-row-4,.seg-group.is-row-5,.dock-segment.is-row-5) button{flex:1 1 auto;min-width:max-content;padding:0 8px;overflow:visible;text-overflow:clip}
 }
@@ -109,11 +109,14 @@
 [data-seg-count="4"]:not(.is-row-4),[data-seg-count="5"]:not(.is-row-5),[data-seg-count="6"]{display:grid;grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:4px}
 [data-seg-count="4"]:not(.is-row-4) button,[data-seg-count="5"]:not(.is-row-5) button,[data-seg-count="6"] button{height:auto;min-height:28px;white-space:normal;line-height:1.25;text-align:center;padding:5px 6px;overflow:visible;text-overflow:clip}
 @container dock-main (max-width: 440px){
-.seg-group:not(.is-compact):not(.is-row-4):not(.is-row-5),.prism-seg:not(.is-row-4):not(.is-row-5),.dock-segment:not(.is-row-4):not(.is-row-5){display:grid;grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:4px}
-[data-seg-count="3"]:not(.is-compact){grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg-group:not(.is-compact):not(.is-row-4):not(.is-row-5):not([data-seg-count="3"]),.prism-seg:not(.is-row-4):not(.is-row-5):not([data-seg-count="3"]),.dock-segment:not(.is-row-4):not(.is-row-5):not([data-seg-count="3"]){display:grid;grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:4px}
+:is(.seg-group,.prism-seg,.dock-segment)[data-seg-count="3"]:not(.is-compact){display:grid;grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
 .seg-group:not(.is-compact):not(.is-row-4):not(.is-row-5) .seg-btn,.prism-seg:not(.is-row-4):not(.is-row-5) .prism-seg-btn,.dock-segment:not(.is-row-4):not(.is-row-5) .dock-seg-btn{height:auto;min-height:28px;white-space:normal;line-height:1.25;text-align:center;padding:5px 6px;overflow:visible;text-overflow:clip}
 .ctrl-row:not(.is-stacked),.prism-row:not(.is-stacked),.dock-row:not(.is-stacked){flex-wrap:nowrap}
 .ctrl-row>.ctrl-action>.prism-select{width:100%}
+}
+@container dock-main (max-width: 310px){
+:is(.seg-group,.prism-seg,.dock-segment)[data-seg-count="3"]:not(.is-compact){grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:4px}
 }
 
 /* Monochrome tactile slider */

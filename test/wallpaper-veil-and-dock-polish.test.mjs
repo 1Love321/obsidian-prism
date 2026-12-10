@@ -520,7 +520,8 @@ test('6. Four Zeros monochrome Prism Dock CSS hygiene & token bridge', () => {
   const comp = fs.readFileSync(path.join(DOCK_DIR, 'dock-components.css'), 'utf8');
   assert.ok(comp.includes('.dock-guide-card') && comp.includes('.dock-guide-cmd'), 'dock-components.css must define matte guide card styles');
   assert.ok(comp.includes('.seg-group.is-row-5') && comp.includes('.accent-dot'), 'dock-components.css must define single-row 5-dot accent styles');
-  assert.ok(comp.includes('@container dock-main (max-width: 395px)'), 'dock-components.css must adapt non-CJK narrow Dock segments to avoid ellipsis clipping');
+  assert.ok(comp.includes('@container dock-main (max-width: 345px)'), 'dock-components.css must adapt non-CJK narrow Dock (380px / main 332px) segments while keeping default 420px Dock single-row');
+  assert.ok(comp.includes(':is(.seg-group,.prism-seg,.dock-segment)[data-seg-count="3"]:not(.is-compact){display:grid;grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}') && comp.includes('@container dock-main (max-width: 310px)'), '3-item segments must stay single-row 3-column at default 420px Dock (main 372px) and wrap only <=310px');
   assert.ok(comp.includes('.dock-mod-card') && comp.includes('.dock-mod-dlc-tree'), 'dock-components.css must define flat matte module card & DLC tree');
 });
 
