@@ -258,7 +258,7 @@ test('4. Wave F: 24x24 optically aligned SVG paths & wallpaper-aware TitleBarOve
   titleBarOverlayMod.syncTitleBarOverlay({ win: W, doc, isDark: true, palette: 'host' });
   assert.deepEqual(overlayCalls.at(-1), { color: '#1f2a38', symbolColor: '#f8fafc' });
 
-  // 3) Missing --ag-wp-titlebar-overlay-fg falls back to dark symbol color while wallpaper stage is active
+  // 3) Missing --ag-wp-titlebar-overlay-fg falls back to polarity-matched symbol color while wallpaper stage is active
   setComputedVars({
     '--sidebar': '#0B0D14',
     '--secondary-foreground': '#C4C8D4',
@@ -266,7 +266,7 @@ test('4. Wave F: 24x24 optically aligned SVG paths & wallpaper-aware TitleBarOve
     '--ag-wp-titlebar-overlay-fg': '',
   });
   titleBarOverlayMod.syncTitleBarOverlay({ win: W, doc, isDark: false, palette: 'host' });
-  assert.deepEqual(overlayCalls.at(-1), { color: '#223344', symbolColor: '#fafafa' });
+  assert.deepEqual(overlayCalls.at(-1), { color: '#223344', symbolColor: '#18181b' });
   titleBarOverlayMod.syncTitleBarOverlay({ win: W, doc, isDark: true, palette: 'host' });
   assert.deepEqual(overlayCalls.at(-1), { color: '#223344', symbolColor: '#fafafa' });
 
@@ -293,11 +293,11 @@ test('4. Wave F: 24x24 optically aligned SVG paths & wallpaper-aware TitleBarOve
   assert.deepEqual(overlayCalls.at(-1), { color: '#0b0d14', symbolColor: '#c4c8d4' });
 });
 
-test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating themeOverride, and sun click pauses wallpaper + 4s undo toast (0 innerHTML)', async () => {
+test('5. #321: ui-runtime isDarkTheme honors themeOverride="light" with active wallpaper, and theme-toggle leaves wallpaper active (0 innerHTML)', async () => {
   const vm = require('node:vm');
   const cdp = require(path.join(ROOT, 'cdp.js'));
 
-  // Part A: ui-runtime.js locks data-ag-cs-theme="dark" on data-ag-prism-wallpaper="on" / data-ag-wp-live="1" without mutating cfg.themeOverride
+  // Part A: ui-runtime.js keeps data-ag-cs-theme="light" and isDarkTheme()===false even when data-ag-prism-wallpaper="on" or data-ag-wp-live="light"
   const { doc: rtDoc } = createSettingsMiniDom();
   rtDoc.body.className = 'theme-standalone theme-light';
   const rtStyle = rtDoc.createElement('style');
@@ -328,25 +328,20 @@ test('5. Wave O: ui-runtime locks dark stage on wallpaper without mutating theme
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light');
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme-override'), 'light');
 
-    // Activate wallpaper -> forces data-ag-cs-theme="dark" while preserving cfg.themeOverride === 'light'
+    // Activate wallpaper -> must NOT force data-ag-cs-theme back to "dark" when themeOverride === "light"
     rtHtml.setAttribute('data-ag-prism-wallpaper', 'on');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-prism-wallpaper' }]);
-    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'dark');
+    rtHtml.setAttribute('data-ag-wp-live', 'light');
+    rootMo.cb([
+      { type: 'attributes', target: rtHtml, attributeName: 'data-ag-prism-wallpaper' },
+      { type: 'attributes', target: rtHtml, attributeName: 'data-ag-wp-live' },
+    ]);
+    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light', 'Active wallpaper must preserve light theme under #321');
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme-override'), 'light');
     assert.equal(api.getState().cfg.themeOverride, 'light');
 
-    // Disable wallpaper -> immediately restores light
-    rtHtml.removeAttribute('data-ag-prism-wallpaper');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-prism-wallpaper' }]);
-    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light');
-
-    // data-ag-wp-live="1" also activates dark stage
-    rtHtml.setAttribute('data-ag-wp-live', '1');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-wp-live' }]);
+    // Sync themeOverride="dark" -> switches to dark cleanly
+    api.sync({ themeOverride: 'dark' });
     assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'dark');
-    rtHtml.removeAttribute('data-ag-wp-live');
-    rootMo.cb([{ type: 'attributes', target: rtHtml, attributeName: 'data-ag-wp-live' }]);
-    assert.equal(rtHtml.getAttribute('data-ag-cs-theme'), 'light');
   } finally {
     api.destroy();
   }
