@@ -660,7 +660,8 @@
         const vw = Math.max(1, Number(win?.innerWidth) || Number(doc?.documentElement?.clientWidth) || 1440);
         const vh = Math.max(1, Number(win?.innerHeight) || Number(doc?.documentElement?.clientHeight) || 900);
         const comp = getStaticComp(isFn(getActiveSlot) ? getActiveSlot() : null, opts);
-        const nextContentSig = `${imgSrc}|${comp.fx.toFixed(3)},${comp.fy.toFixed(3)},${comp.fit},${comp.blurPx},${comp.micaBlurPx}`;
+        const light = isDocLight(), warm = light && isDocWarmLight();
+        const nextContentSig = `${light ? (warm ? 'lw' : 'lc') : 'd'}|${imgSrc}|${comp.fx.toFixed(3)},${comp.fy.toFixed(3)},${comp.fit},${comp.blurPx},${comp.micaBlurPx}`;
         const nextGeomSig = readGeomSig(vw, vh);
         if (!micaSampledOnce || opts?.layoutChanged || nextContentSig !== lastStaticContentSig) {
           staticResizeTimer = clrT(staticResizeTimer);

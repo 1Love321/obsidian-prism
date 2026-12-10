@@ -60,19 +60,27 @@ function render(ct,x){
     const total=Math.max(loc,thCache.disk),sz=thCache.diskBytes>0?` · ${(thCache.diskBytes/1024).toFixed(1)} KB`:'';
     return t('aiCacheBadge',{total,local:loc,disk:thCache.disk,size:sz});
   };
-  let thCacheEl=null,thDiagEl=null,sgCacheEl=null,thToolSw=null,thTitleSw=null,thPromptTa=null,sgTtlSel=null,pePresetSeg=null,peCtxSw=null;
+  let thCacheEl=null,thDiagEl=null,sgCacheEl=null,thToolSw=null,thTitleSw=null,thPromptTa=null,sgTtlSel=null,pePresetSeg=null,peCtxSw=null,peMutSeq=0;
+  const syncPeDom=()=>{
+    if(pePresetSeg)for(const b of Array.from(pePresetSeg.querySelectorAll?.('.seg-btn')||[])){const on=b.getAttribute?.('data-value')===pePrefs.defaultPreset;b.classList?.toggle?.('is-active',on);b.setAttribute?.('aria-pressed',on?'true':'false');on?b.setAttribute?.('data-active','1'):b.removeAttribute?.('data-active');}
+    if(peCtxSw)setSw(peCtxSw,pePrefs.includeRecentContext);
+  };
   const savePePrefs=(patch)=>{
+    const prev={...pePrefs},mySeq=++peMutSeq;
     Object.assign(pePrefs,patch);
+    const rollback=(err)=>{if(stale()||peMutSeq!==mySeq)return;Object.assign(pePrefs,prev);syncPeDom();sErr(x,err||{code:'bridge_offline'});};
     return callD(x,'prompt-enhancer-prefs-save',patch).then((r)=>{
-      if(stale())return r;
+      if(stale()||peMutSeq!==mySeq)return r;
       if(r&&r.ok!==false){
         if(r.defaultPreset)pePrefs.defaultPreset=r.defaultPreset;
         if(typeof r.includeRecentContext==='boolean')pePrefs.includeRecentContext=r.includeRecentContext;
         if(typeof r.recentContextCount==='number')pePrefs.recentContextCount=r.recentContextCount;
+        syncPeDom();
+        try{(x?.win||G).__agPrismPromptEnhancer?.sync?.();}catch{}
         x?.toast?.(t('statusSaved'),'ok');
-      }else if(r&&r.ok===false)sErr(x,r);
+      }else if(r&&r.ok===false)rollback(r);
       return r;
-    },(e)=>{if(!stale())sErr(x,e||{code:'bridge_offline'});});
+    },(e)=>{rollback(e);});
   };
   const syncLiveThought=(patch)=>{
     const w=x?.win||G,api=w?.__agPrismThought||G.__agPrismThought;
@@ -337,14 +345,13 @@ function render(ct,x){
     if(typeof (r.cacheCount??r.count)==='number'){sgPrefs.cacheCount=Number(r.cacheCount??r.count)||0;if(sgCacheEl)sgCacheEl.textContent=t('aiSugCache',{count:sgPrefs.cacheCount});}
     sgPrefs.loaded=true;
   },()=>{});
+  const peGetSeq=peMutSeq;
   void callD(x,'prompt-enhancer-prefs-get',{}).then((r)=>{
-    if(stale()||!r||r.ok===false)return;
-    if(r.defaultPreset&&['concise','architecture','debug','elaborate'].includes(r.defaultPreset)){
-      pePrefs.defaultPreset=r.defaultPreset;
-      if(pePresetSeg)for(const b of Array.from(pePresetSeg.querySelectorAll?.('.seg-btn')||[])){const on=b.getAttribute?.('data-value')===r.defaultPreset;b.classList?.toggle?.('is-active',on);b.setAttribute?.('aria-pressed',on?'true':'false');}
-    }
-    if(typeof r.includeRecentContext==='boolean'){pePrefs.includeRecentContext=r.includeRecentContext;if(peCtxSw)setSw(peCtxSw,r.includeRecentContext);}
+    if(stale()||peMutSeq!==peGetSeq||!r||r.ok===false)return;
+    if(r.defaultPreset&&['concise','architecture','debug','elaborate'].includes(r.defaultPreset))pePrefs.defaultPreset=r.defaultPreset;
+    if(typeof r.includeRecentContext==='boolean')pePrefs.includeRecentContext=r.includeRecentContext;
     if(typeof r.recentContextCount==='number'&&r.recentContextCount>0)pePrefs.recentContextCount=r.recentContextCount;
+    syncPeDom();
     pePrefs.loaded=true;
   },()=>{});
 }

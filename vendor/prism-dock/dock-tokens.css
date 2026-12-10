@@ -40,8 +40,10 @@
   --switch-track-on: rgba(226, 232, 240, 0.32);
   --switch-thumb: #9aa0aa;
   --switch-thumb-on: #e5e7eb;
-  --btn-primary-bg: #e2e5ea;
-  --btn-primary-ink: #111216;
+  --btn-primary-bg: rgba(255, 255, 255, 0.14);
+  --btn-primary-bg-hover: rgba(255, 255, 255, 0.21);
+  --btn-primary-border: rgba(255, 255, 255, 0.22);
+  --btn-primary-ink: #f1f5f9;
   --rail-active-bg: rgba(255, 255, 255, 0.06);
   --rail-blade: rgba(241, 245, 249, 0.86);
 
@@ -102,6 +104,8 @@
   --switch-thumb: #ffffff;
   --switch-thumb-on: #f8fafc;
   --btn-primary-bg: #1e293b;
+  --btn-primary-bg-hover: #0f172a;
+  --btn-primary-border: transparent;
   --btn-primary-ink: #f8fafc;
   --rail-active-bg: rgba(15, 23, 42, 0.06);
   --rail-blade: rgba(15, 23, 42, 0.78);

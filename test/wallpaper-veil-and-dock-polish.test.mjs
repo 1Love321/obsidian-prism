@@ -514,10 +514,83 @@ test('6. Four Zeros monochrome Prism Dock CSS hygiene & token bridge', () => {
   assert.ok(tokens.includes('--ag-prism-bg-canvas'), 'dock-tokens.css must bridge --ag-prism-* neutral charcoal tokens');
   assert.ok(tokens.includes('--prism-blade-glow: transparent'), 'Four Zeros: rail blade glow must be transparent');
   assert.ok(tokens.includes('--rail-active-bg: rgba(255, 255, 255, 0.06)'), 'Four Zeros: rail active pill must be calm 6% neutral grey');
+  assert.ok(tokens.includes('--btn-primary-bg: rgba(255, 255, 255, 0.14)'), 'Dark primary CTA must use softened silver-mist glass (0 pure-white glare)');
   assert.equal(/oklch\([^)]*260\)/i.test(tokens), false, 'Four Zeros: legacy hue 260 blue-grey must be purged from dock-tokens.css');
 
   const comp = fs.readFileSync(path.join(DOCK_DIR, 'dock-components.css'), 'utf8');
   assert.ok(comp.includes('.dock-guide-card') && comp.includes('.dock-guide-cmd'), 'dock-components.css must define matte guide card styles');
   assert.ok(comp.includes('.seg-group.is-row-5') && comp.includes('.accent-dot'), 'dock-components.css must define single-row 5-dot accent styles');
+  assert.ok(comp.includes('@container dock-main (max-width: 395px)'), 'dock-components.css must adapt non-CJK narrow Dock segments to avoid ellipsis clipping');
   assert.ok(comp.includes('.dock-mod-card') && comp.includes('.dock-mod-dlc-tree'), 'dock-components.css must define flat matte module card & DLC tree');
+});
+
+test('7. Wave 3B-2: AI prompt-enhancer race/rollback + live sync, and dock-shell light wp + dock-i18n-pack dynamic hydration', async () => {
+  // 7A) AI tab: late prompt-enhancer-prefs-get never overrides user click; failed save rolls back DOM & state; successful save nudges __agPrismPromptEnhancer.sync()
+  let resolveSlowGet = null;
+  let saveShouldFail = false;
+  let peSyncCalls = 0;
+  const { doc, sandbox } = loadDockScripts([
+    ...I18N_FILES, 'dock-bridges.js', 'dock-ui-kit.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
+  ], {
+    __agPrismPromptEnhancer: { sync: () => { peSyncCalls++; } },
+  });
+  const aiMod = sandbox.__agPrismDockModules.ai;
+  const ctx = {
+    doc, win: sandbox, lang: 'en',
+    state: { config: { thoughtTranslate: 'off', inputSuggester: 'off', promptEnhancer: 'on' } },
+    t: mkT(sandbox, 'en'),
+    toast: () => {},
+    showHumanError: () => {},
+    patchConfig: async () => ({ ok: true }),
+    callDock: (act, payload) => {
+      if (act === 'prompt-enhancer-prefs-get') return new Promise((res) => { resolveSlowGet = res; });
+      if (act === 'prompt-enhancer-prefs-save') {
+        if (saveShouldFail) return Promise.resolve({ ok: false, code: 'config_write_failed' });
+        return Promise.resolve({ ok: true, ...payload });
+      }
+      return Promise.resolve({ ok: true });
+    },
+    onTabCleanup: () => {},
+    refresh: () => {},
+  };
+  const host = doc.createElement('div');
+  aiMod.render(host, ctx);
+  await new Promise((r) => setTimeout(r, 15));
+  const pePreset = byTestId(host, 'prism-ai-pe-preset');
+  const debugBtn = findAll(pePreset, (n) => n.getAttribute?.('data-value') === 'debug')[0];
+  const archBtn = findAll(pePreset, (n) => n.getAttribute?.('data-value') === 'architecture')[0];
+
+  // User clicks debug BEFORE slow get resolves -> must trigger live sync & slow get must NOT overwrite debug with elaborate
+  debugBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(peSyncCalls, 1, 'Successful prompt-enhancer-prefs-save must immediately call __agPrismPromptEnhancer.sync()');
+  resolveSlowGet?.({ ok: true, defaultPreset: 'elaborate', includeRecentContext: false, recentContextCount: 3 });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(debugBtn.getAttribute('aria-pressed'), 'true', 'Stale prompt-enhancer-prefs-get must NEVER overwrite user selection');
+
+  // Next click fails -> must rollback active preset to debug
+  saveShouldFail = true;
+  archBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(debugBtn.getAttribute('aria-pressed'), 'true', 'Failed prompt-enhancer-prefs-save must rollback to previous active preset');
+  assert.equal(archBtn.getAttribute('aria-pressed'), 'false', 'Failed save must clear optimistic highlight on clicked pill');
+
+  // 7B) dock-shell.js: isWpOn recognizes data-ag-wp-live="light" and hydrates missing locale via dock-i18n-pack
+  const shellSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-shell.js'), 'utf8');
+  assert.ok(shellSrc.includes("l==='dark'||l==='light'"), 'dock-shell.js isWpOn must recognize light wallpaper polarity');
+  const i18nCalls = [];
+  const shEnv = loadDockScripts(['dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-shell.js'], {
+    __agPrismDockI18n: { packs: { en: { dockTitle: 'Prism Dock', tabAppearance: 'Appearance' } } },
+    __agPrismDockCall: async (raw) => {
+      const req = JSON.parse(raw);
+      i18nCalls.push(req);
+      if (req.action === 'dock-i18n-pack') return { ok: true, lang: 'de', dict: { dockTitle: 'Prism Dock DE', tabAppearance: 'Darstellung' } };
+      return { ok: true };
+    },
+  });
+  const dockInst = shEnv.sandbox.__agPrismDock.createDockShell({ window: shEnv.sandbox, document: shEnv.doc, config: { language: 'de' } });
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(i18nCalls.some((c) => c.action === 'dock-i18n-pack' && c.payload?.lang === 'de'), true, 'Missing sliced locale must auto-fetch via dock-i18n-pack RPC');
+  assert.equal(shEnv.sandbox.__agPrismDockI18n.packs.de?.tabAppearance, 'Darstellung', 'Fetched dock-i18n-pack dictionary must be cached into __agPrismDockI18n.packs');
+  dockInst.destroy();
 });

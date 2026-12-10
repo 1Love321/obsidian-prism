@@ -1919,7 +1919,8 @@ test('Issue #59 regression: WALLPAPER_CSS penetrates v2.34+ inset-shell, sheet, 
     /html\[data-ag-wp-live="dark"\](?:\[data-ag-wp-live\])*:not\(\[data-ag-prism-wp-stage\]\) :is\(aside,\[data-testid="sidebar-split"\]>div:first-child,\.agy-shell \.bg-sidebar\)/,
     'Dark mode html[data-ag-wp-live="dark"] must style sidebar translucency including .agy-shell .bg-sidebar'
   );
-  assert.equal(css.includes('data-ag-wp-live="light"'), false, 'Unified dark cinema stage must not emit obsolete data-ag-wp-live="light" rules');
+  assert.equal(wallpaperClientMod.WALLPAPER_CSS_DARK.includes('data-ag-wp-live="light"'), false, 'WALLPAPER_CSS_DARK must stay pure dark with 0 data-ag-wp-live="light" rules');
+  assert.equal(css.includes('data-ag-wp-live="light"'), true, '#321 WALLPAPER_CSS must include compact Luminous Veil light rules');
 
   // Nested two-layer flex-1 containers inside .agy-sheet must be transparent under html[data-ag-wp-live]
   assert.match(
