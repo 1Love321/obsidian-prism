@@ -1456,3 +1456,86 @@ test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt
   assert.equal(trVi('appAstraTitle'), v3Packs.vi.appAstraTitle);
   assert.equal(trVi('tabAppearance'), 'Appearance');
 });
+
+test('11. Wave 3B-1: auto locale keeps [en, zh-CN, sys] and Ch20 hot-reload preserves open tab, subtab, and scrollTop', () => {
+  const { createPrismDockChannelBuilders } = require(BUILDER_FILE);
+  const builders = createPrismDockChannelBuilders({ rootDir: ROOT });
+
+  const runRuntimeI18n = (minRuntime) => {
+    const { doc } = createSettingsMiniDom();
+    const sandbox = { document: doc, setTimeout, clearTimeout, URL, Map, Set, Uint8Array, TextDecoder, atob };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.runInContext(minRuntime, vm.createContext(sandbox));
+    return Object.keys(sandbox.__agPrismDockI18n?.packs || {}).sort();
+  };
+
+  const autoEn = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'auto:en');
+  assert.ok(autoEn.sig.startsWith('loc-auto-en|'));
+  assert.deepEqual(runRuntimeI18n(autoEn.minRuntime), ['en', 'zh-CN']);
+
+  const autoJa = builders.readCompiledPrismDockAssets({ noDiskCache: true }, 'auto:ja');
+  assert.ok(autoJa.sig.startsWith('loc-auto-ja|'));
+  assert.deepEqual(runRuntimeI18n(autoJa.minRuntime), ['en', 'ja', 'zh-CN']);
+
+  const autoExprEn = cdp.buildPrismDockExpression(
+    { ...cdp.DEFAULT_CONFIG, language: 'auto' },
+    { noDiskCache: true, detectSystemUiLocale: () => 'en' }
+  );
+  const zhExpr = cdp.buildPrismDockExpression({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' }, { noDiskCache: true });
+  assert.ok(autoExprEn.length <= 294912, `auto Ch20 bundle (${autoExprEn.length}) must stay within 294,912 B budget`);
+
+  const { doc } = createSettingsMiniDom();
+  doc.title = 'Antigravity';
+  let destroyedOld = false;
+
+  const sandbox = {
+    document: doc,
+    location: { href: 'vscode-file://vscode-app/index.html', protocol: 'vscode-file:' },
+    navigator: { language: 'zh-CN', platform: 'Win32' },
+    setTimeout, clearTimeout, URL, Map, Set, Uint8Array, TextDecoder, atob,
+    requestAnimationFrame: (cb) => { if (typeof cb === 'function') cb(); return 1; },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  sandbox.top = sandbox;
+
+  const ctx = vm.createContext(sandbox);
+  const res1 = vm.runInContext(autoExprEn, ctx);
+  assert.equal(res1?.status, 'mounted');
+  assert.deepEqual(Object.keys(sandbox.__agPrismDockI18n?.packs || {}).sort(), ['en', 'zh-CN']);
+
+  // Open real mounted Dock on wallpaper/weProps and scroll .dock-main before language switch triggers codeHash change
+  const oldDock = sandbox.__agPrismDock;
+  oldDock.open({ tab: 'wallpaper', subtab: 'weProps', force: true, skipHydrate: true });
+  const oldHost = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+  const oldMain = (oldHost?.shadowRoot || oldHost)?.querySelector('.dock-main');
+  assert.ok(oldMain, 'Real mounted dock must expose .dock-main');
+  oldMain.scrollTop = 240;
+  const origDestroy = oldDock.destroy.bind(oldDock);
+  sandbox.__agPrismDock = {
+    ...oldDock,
+    __prismCodeHash: oldDock.__prismCodeHash,
+    destroy: () => { destroyedOld = true; origDestroy(); },
+  };
+
+  // Re-evaluate with zh-CN expression -> codeHash changes, remounts, and restores open/tab/subtab/scrollTop
+  const res2 = vm.runInContext(zhExpr, ctx);
+  assert.equal(res2?.status, 'mounted');
+  assert.equal(destroyedOld, true, 'Old dock instance must be destroyed before remount');
+  assert.equal(sandbox.__agPrismDockReopenState, undefined, '__agPrismDockReopenState must be cleared after reopen restore');
+  const st2 = sandbox.__agPrismDock.getState();
+  assert.equal(st2.open, true, 'Open state must be preserved across Ch20 hot-reload');
+  assert.equal(st2.activeTab, 'wallpaper', 'Active tab must be preserved across Ch20 hot-reload');
+  assert.equal(st2.activeSubtab, 'weProps', 'Active subtab must be preserved across Ch20 hot-reload');
+  const newHost = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+  const newMain = (newHost?.shadowRoot || newHost)?.querySelector('.dock-main');
+  assert.ok(newMain, 'Remounted dock host must expose .dock-main');
+  assert.equal(newMain.scrollTop, 240, 'Scroll offset must be preserved across Ch20 hot-reload');
+
+  // Verify PRISM_DOCK_REMOVE_EXPRESSION cleans __agPrismDockReopenState if left set
+  sandbox.__agPrismDockReopenState = { stale: true };
+  vm.runInContext(cdp.PRISM_DOCK_REMOVE_EXPRESSION, ctx);
+  assert.equal(sandbox.__agPrismDockReopenState, undefined, 'PRISM_DOCK_REMOVE_EXPRESSION must clean __agPrismDockReopenState');
+});
