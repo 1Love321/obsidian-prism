@@ -297,37 +297,78 @@ test('2. M2 Side Stage Round 2: A1 retired pod/pills, A2 media routing (hidden o
   assert.equal(strip.querySelector('[data-ag-ss-act="annotate"]'), null);
 });
 
-test('3. M6 Native Skin covers all 3 Tier-A native areas via --ag-prism-* tokens with clean lifecycle and 0 style.css bloat', () => {
+test('3. M6 Native Skin Plan A aligns with style.css tokens, enforces anti-slop/anti-double-frame, wires bootCfg attrs & cleans 0 residue', () => {
   const { doc, win } = createWave2Env('zh-CN');
   const css = nsStyles.NATIVE_SKIN_CSS;
+
+  // Hygiene & anti-slop contracts
+  assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(css), false, 'NATIVE_SKIN_CSS must stay pure ASCII');
+  assert.equal(/:has\(/i.test(css), false, 'NATIVE_SKIN_CSS must contain zero :has(');
+  assert.equal(/border-left:\s*2\.5px/i.test(css), false, 'Must remove decorative 2.5px warning left stripe');
+  assert.equal(/#60a5fa|#f1f5f9|--ag-prism-glass-sheen/i.test(css), false, 'Must remove cold-blue hardcodes & plastic glass-sheen');
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/i.test(fs.readFileSync(NS_CLIENT_PATH, 'utf8')), false);
 
   for (const sel of [
     'settings-sidebar', 'settings-nav-item-', 'settings-search-input', 'settings-search-results',
     'settings-search-empty', 'settings-main-scroller', 'settings-app-version-card', 'api-keys-section', 'voice-settings-',
+    '.rounded-xl', '.bg-card',
     'diff-view-mode-trigger', 'diff-view-mode-option', 'diff-gutter-strip', 'file-diff-accordion-toggle',
     'vcs-commit-message', 'vcs-commit-submit', 'vcs-primary-action', 'file-tree-vcs-dot',
     'inline-permission-card', 'computer-confirmation-card', 'computer-permissions-card',
+    '.agy-takeover-frame', 'interaction-takeover-card',
     'input-box-notification-card', 'workspace-trust-modal', 'workspace-trust-banner',
     'fork-banner-deleted-parent', 'archived-chat-banner',
   ]) {
-    assert.ok(css.includes(sel), `NATIVE_SKIN_CSS missing required 2.39.0 selector: ${sel}`);
+    assert.ok(css.includes(sel), `NATIVE_SKIN_CSS missing required selector: ${sel}`);
   }
-  assert.ok(css.includes('var(--ag-prism-bg-card)') && css.includes('var(--ag-prism-bg-popover)'));
 
-  const ctl = nsClient.createNativeSkinController({ win, doc, css });
+  // Coherent style.css tokens + config contract rules
+  for (const tok of ['var(--_k0', 'var(--_kb', 'var(--primary)', 'var(--ag-ns-cta-bg)', 'var(--ag-ns-rc)']) {
+    assert.ok(css.includes(tok), `NATIVE_SKIN_CSS missing coherent token: ${tok}`);
+  }
+  assert.ok(css.includes('[data-ag-ns-corner="sharp"]') && css.includes('[data-ag-ns-corner="soft"]'));
+  assert.ok(css.includes('[data-ag-ns-accent="mono"]') && css.includes(':not([data-ag-ns-palette="host"])'));
+  assert.match(css, /\.agy-takeover-frame[^}]*background:transparent !important;border:0 !important;box-shadow:none !important/);
+
+  const ctl = nsClient.createNativeSkinController({
+    win, doc, css,
+    palette: 'warm', accentTone: 'mono', cornerStyle: 'sharp',
+  });
   assert.equal(ctl.isMounted(), true);
   assert.ok(doc.getElementById(nsStyles.STYLE_ID));
   assert.equal(doc.documentElement.getAttribute('data-ag-prism-native-skin'), '1');
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-palette'), 'warm');
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-accent'), 'mono');
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-corner'), 'sharp');
+
+  ctl.sync({ palette: 'host', accentTone: 'follow', cornerStyle: 'soft' });
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-palette'), 'host');
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-accent'), 'follow');
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-corner'), 'soft');
+  assert.equal(ctl.getDebugState().palette, 'host');
 
   ctl.sync({ nativeSkin: 'off' });
   assert.equal(ctl.isMounted(), false);
   assert.equal(doc.getElementById(nsStyles.STYLE_ID), null);
+  for (const attr of ['data-ag-prism-native-skin', 'data-ag-ns-palette', 'data-ag-ns-accent', 'data-ag-ns-corner']) {
+    assert.equal(doc.documentElement.getAttribute(attr), null, `Must remove ${attr} when disabled`);
+  }
 
-  ctl.sync({ nativeSkin: 'on' });
+  ctl.sync({ nativeSkin: 'on', palette: 'obsidian', accentTone: 'follow', cornerStyle: 'balanced' });
   assert.equal(ctl.isMounted(), true);
+  assert.equal(doc.documentElement.getAttribute('data-ag-ns-corner'), 'default');
+
   ctl.destroy();
   assert.equal(doc.getElementById(nsStyles.STYLE_ID), null);
-  assert.equal(doc.documentElement.getAttribute('data-ag-prism-native-skin'), null);
+  for (const attr of ['data-ag-prism-native-skin', 'data-ag-ns-palette', 'data-ag-ns-accent', 'data-ag-ns-corner']) {
+    assert.equal(doc.documentElement.getAttribute(attr), null, `Must remove ${attr} on destroy`);
+  }
+
+  // Also verify channel teardown cleans all 4 attributes and style elements
+  const { NATIVE_SKIN_REMOVE_EXPRESSION } = require(path.join(ROOT, 'src', 'channels', 'builders-ch28-ch29.cjs'));
+  for (const attr of ['data-ag-prism-native-skin', 'data-ag-ns-palette', 'data-ag-ns-accent', 'data-ag-ns-corner']) {
+    assert.ok(NATIVE_SKIN_REMOVE_EXPRESSION.includes(attr), `Teardown must clear ${attr}`);
+  }
 });
 
 test('4. M5 Native Artifact non-invasive polish (74ch + YAML Frontmatter pill + collapsible TOC, preserving Proceed) & Aux ?embed=aux contract', () => {
