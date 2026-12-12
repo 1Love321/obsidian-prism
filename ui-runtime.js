@@ -1121,6 +1121,16 @@ if (awaitingNow !== lastSyncedAwaitingDecision || freshErrorEdge) { lastSyncedAw
 const clrPb = (e) => { ra(e, A_PB); rp(e, '--ag-px'); rp(e, '--ag-py'); };
 const Q_RIM_SEL = '[data-testid="queued-messages-card"], [data-testid="interaction-takeover-card"]';
 const A_TC = 'data-ag-cs-top-card', TOP_CARD_TIDS = new Set([T_IN, T_IP, T_CC, T_CP]);
+const TOP_SB_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|\u9876\u90e8|\u9802\u90e8|\u5148\u982d|\ub9e8\s*\uc704|arriba|haut|oben|yukari|len\s*dau|topo)/i;
+const isScrollTopBtn = (e) => {
+if (!e) return false;
+const c = clsOf(e) || String(ga(e, 'class') || '');
+if (clHas(e, 'bottom-4') || /\bbottom-\d+\b/.test(c)) return false;
+if (clHas(e, 'top-4') || /\btop-\d+\b/.test(c)) return true;
+if (TOP_SB_RE.test(`${ga(e, 'aria-label') || ''} ${ga(e, 'title') || ''} ${tidOf(e)}`) || (e.style?.top && !e.style?.bottom)) return true;
+const d = ga(qs(e, 'path'), 'd') || '';
+return Boolean(d && incS(d, 'L480-780') && !incS(d, 'L480-180'));
+};
 const syncQueuedPrismBoxes = () => {
 const qCards = qaD(`${Q_RIM_SEL},${_ts(T_SQ)},${_ts(T_SQC)},${_ts(T_IN)},${_ts(T_IP)},${_ts(T_CC)},${_ts(T_CP)},.agy-takeover-frame`);
 const sbBtns = qaD('.agy-scroll-bottom');
@@ -1137,7 +1147,7 @@ if (isTc) setAttrIfChanged(q, A_TC, '1');
 } else if (ha(q, A_PB) || ha(q, AR) || ha(q, A_TC)) { clrPb(q); ra(q, AR); ra(q, A_TC); anyOff = true; }
 }
 for (const sb of sbBtns) {
-if (allow) {
+if (allow && !isScrollTopBtn(sb)) {
 if (ga(sb, A_PB) !== '1' || ga(sb, AR) !== 'bottom') anyNew = true;
 if (ha(sb, A_PM)) ra(sb, A_PM);
 sas(sb, [[A_PB, '1'], [AR, 'bottom']]);
