@@ -58,15 +58,15 @@ function renderOptics(ct,x,ws,svW){
   }});
   const isLightMode=(()=>{try{const h=(x.doc||x.win?.document||G.document)?.documentElement;const a=h?.getAttribute?.('data-ag-cs-theme')||h?.getAttribute?.('data-ag-wp-live');if(a==='light'||a==='dark')return a==='light';}catch{}return x?.state?.theme==='light';})();
   const lightNote=isLightMode?k.mk(x,'div',{class:'dock-notice-soft',text:tx(x,'wpLightVeilHint'),attrs:{'data-testid':'prism-wp-light-veil-hint'}}):null;
-  const sp=gSp(x),kv=(r)=>r&&sp?.renderValueRow?sp.renderValueRow(r):r;
+  const sp=gSp(x);
   const stLbl=tx(x,v.stage==='island'?'wpStageIsland':(v.stage==='aperture'?'wpStageAperture':'wpStageMelt'));
   const advSum=ftR?`${stLbl} \u00b7 ${tx(x,v.fit==='contain'?'wpFitContain':'wpFitCover')}`:stLbl;
   const coreSec=k.section(x,{id:'wp-optics-director',className:'dock-group is-spacious',title:`01 / ${tx(x,'swSecCoreWp',tx(x,'wallpaper.opticsDirectorTitle'))}`,children:[lightNote,mdR,...sls].filter(Boolean)});
-  const advKids=[kv(stR),kv(ftR),atR,baR,psR,rpR].filter(Boolean);
+  const advKids=[stR,ftR,atR,baR,psR,rpR].filter(Boolean);
   const advSec=sp?.renderDrawer
     ?sp.renderDrawer(x,{num:'02',foldId:'wp-optics-adv',sectionId:'wp-optics-playback',title:tx(x,'swSecWpAdv',tx(x,'wallpaper.opticsPlaybackTitle')),summary:advSum,children:advKids})
     :k.mk(x,'details',{class:'prism-fold swiss-drawer',attrs:{'data-dock-fold':'wp-optics-adv','data-dock-section':'wp-optics-playback'}},[
-      k.mk(x,'summary',{class:'prism-fold-summary'},[k.mk(x,'span',{class:'swiss-drawer-title'},[k.mk(x,'span',{class:'swiss-idx-num',text:'02'}),k.mk(x,'span',{text:`/ ${tx(x,'swSecWpAdv',tx(x,'wallpaper.opticsPlaybackTitle'))}`})]),k.mk(x,'span',{class:'swiss-drawer-right'},[k.mk(x,'span',{class:'swiss-drawer-sum',text:advSum}),k.mk(x,'span',{class:'prism-fold-chevron',text:'\u25b8','aria-hidden':'true'})])]),
+      k.mk(x,'summary',{class:'prism-fold-summary'},[k.mk(x,'span',{class:'swiss-drawer-title'},[k.mk(x,'span',{class:'swiss-idx-num',text:'02'}),k.mk(x,'span',{text:`/ ${tx(x,'swSecWpAdv',tx(x,'wallpaper.opticsPlaybackTitle'))}`})]),k.mk(x,'span',{class:'swiss-drawer-right'},[k.mk(x,'span',{class:'swiss-drawer-sum',text:advSum}),k.mk(x,'span',{class:'prism-fold-chevron',text:'\u25be','aria-hidden':'true'})])]),
       k.mk(x,'div',{class:'prism-fold-body'},advKids),
     ]);
   const body=k.mk(x,'div',{class:'wp-subtab-body',attrs:{'data-subtab':'optics','data-slot':sk}},[coreSec,advSec]);

@@ -806,3 +806,76 @@ test('8. Phase C: dock-specimen CSS var wiring, dock-swiss host polarity pass-th
   assert.equal(offRes?.status, 'off');
   assert.equal(offSb.__agPrismDockSpecimen, undefined, 'cD() must clean __agPrismDockSpecimen when prismDock is off');
 });
+
+test('9. Prism Dock v3: zero blind-cycling kv-rows, weight synthesis, soft-bound cards, unified select & 4-tier data-motion engine', async () => {
+  const swissCss = fs.readFileSync(path.join(DOCK_DIR, 'dock-swiss.css'), 'utf8');
+  assertFileHygiene([path.join(DOCK_DIR, 'dock-swiss.css'), path.join(DOCK_DIR, 'dock-specimen.js'), path.join(DOCK_DIR, 'dock-shell.js')]);
+  assertCssHygiene(swissCss, 'dock-swiss.css');
+  assert.equal(swissCss.includes('font-synthesis: none'), false, 'dock-swiss.css must unlock Windows CJK weight synthesis');
+  assert.ok(swissCss.includes('font-synthesis: weight;'), 'dock-swiss.css must enable font-synthesis: weight');
+  assert.equal(swissCss.includes('.swiss-kv-row'), false, 'dock-swiss.css must not hide options with blind-cycling .swiss-kv-row');
+  for (const tok of [
+    '.dock-profile-item',
+    '.prism-select',
+    '.swiss-flip-thumb',
+    '.swiss-flip-line',
+    '.swiss-rail-needle-fly',
+    'transform:scaleY(-1)',
+    '[data-motion="standard"]',
+    '[data-motion="subtle"]',
+    '[data-motion="off"]',
+  ]) {
+    assert.ok(swissCss.includes(tok), `dock-swiss.css must include ${tok}`);
+  }
+
+  let reducedMotion = false;
+  const { doc, sandbox } = loadDockScripts([
+    ...I18N_FILES,
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
+    'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
+    'dock-tab-ai-profiles.js', 'dock-tab-ai.js', 'dock-host-trigger.js', 'dock-shell.js',
+  ], {
+    matchMedia: (q) => ({ matches: q.includes('prefers-reduced-motion') ? reducedMotion : false }),
+  });
+
+  const sp = sandbox.__agPrismDockSpecimen;
+  assert.equal(typeof sp.renderValueRow, 'function', 'dock-specimen.js must keep renderValueRow export as pass-through');
+  assert.equal(typeof sp.bindDockMotion, 'function', 'dock-specimen.js must expose bindDockMotion');
+  const dummyRow = doc.createElement('div');
+  assert.equal(sp.renderValueRow(dummyRow), dummyRow, 'renderValueRow must return row untouched');
+  assert.equal(dummyRow.classList.contains('swiss-kv-row'), false, 'renderValueRow must not attach .swiss-kv-row');
+
+  const dock = sandbox.__agPrismDock;
+  dock.open({ tab: 'appearance', skipHydrate: true });
+  const host = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+  const sr = host.shadowRoot || host;
+  const dockEl = findAll(sr, (n) => n.classList?.contains?.('prism-dock'))[0];
+  assert.equal(host.getAttribute('data-motion'), 'ultra', 'Default host data-motion must be ultra');
+  assert.equal(dockEl.getAttribute('data-motion'), 'ultra', 'Default .prism-dock data-motion must be ultra');
+  assert.equal(findAll(sr, (n) => n.classList?.contains?.('swiss-kv-row')).length, 0, 'Appearance must emit 0 .swiss-kv-row blind cyclers');
+  const auraBtns = findAll(sr, (n) => /^prism-dock-darkAura-(?:subtle|balanced|vivid)$/.test(n.getAttribute?.('data-testid') || ''));
+  assert.equal(auraBtns.length, 3, 'Appearance darkAura must render all 3 visible direct-click buttons');
+
+  dock.switchTab('wallpaper', 'optics');
+  assert.equal(findAll(sr, (n) => n.classList?.contains?.('swiss-kv-row')).length, 0, 'Wallpaper optics must emit 0 .swiss-kv-row blind cyclers');
+
+  dock.sync({ thoughtTranslate: 'ai', motionLevel: 'standard' });
+  assert.equal(host.getAttribute('data-motion'), 'standard');
+  assert.equal(dockEl.getAttribute('data-motion'), 'standard');
+  dock.switchTab('ai');
+  assert.equal(findAll(sr, (n) => n.classList?.contains?.('swiss-kv-row')).length, 0, 'AI tab must emit 0 .swiss-kv-row blind cyclers');
+
+  dock.sync({ motionLevel: 'subtle' });
+  assert.equal(host.getAttribute('data-motion'), 'subtle');
+  dock.sync({ motionLevel: 'off' });
+  assert.equal(host.getAttribute('data-motion'), 'off');
+
+  // OS prefers-reduced-motion: reduce auto-downgrades ultra -> off unless ignoreReducedMotion=true
+  reducedMotion = true;
+  dock.sync({ motionLevel: 'ultra', ignoreReducedMotion: false });
+  assert.equal(host.getAttribute('data-motion'), 'off', 'OS reduced-motion must downgrade ultra to off');
+  assert.equal(dockEl.getAttribute('data-motion'), 'off', 'OS reduced-motion must downgrade .prism-dock to off');
+  dock.sync({ motionLevel: 'ultra', ignoreReducedMotion: true });
+  assert.equal(host.getAttribute('data-motion'), 'ultra', 'ignoreReducedMotion=true must restore ultra motion tier');
+  dock.destroy();
+});
