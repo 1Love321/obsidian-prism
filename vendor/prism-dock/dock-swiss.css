@@ -1,0 +1,9 @@
+/* Obsidian Prism Dock - v2 Swiss Optical & Wayfinding Cascade Layer
+ * Pure ASCII, zero parent-selector pseudo-class, zero universal selector, UTF-8 no BOM, LF only.
+ * Loaded after dock-components.css in Ch20 Shadow DOM to override controls
+ * cleanly without expanding dock-components.css past the 40 KB ratchet.
+ */
+
+:host {
+  --dock-swiss-layer: 1;
+}

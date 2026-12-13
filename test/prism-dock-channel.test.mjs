@@ -23,7 +23,7 @@ const DOCK_RUNTIME_FILES = [
   'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
   'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js',
   'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js', 'dock-bridges.js',
-  'dock-store.js', 'dock-ui-kit.js',
+  'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
   'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
   'dock-tab-workspace.js', 'dock-tab-mascot.js', 'dock-tab-ai-profiles.js',
   'dock-tab-ai.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
@@ -289,6 +289,7 @@ test('1. Ch20 prismDock registration, compiled budget (<= 294,912 B), and PRISM_
     __agPrismDockBridges: {},
     __agPrismDockStore: {},
     __agPrismDockUiKit: {},
+    __agPrismDockSpecimen: {},
     __agPrismDockCssText: '.prism-dock{}',
     __agPrismDockCodeHash: 'abc123',
     __agPrismDockWpGallery: { renderGallery() {} },
@@ -307,7 +308,7 @@ test('1. Ch20 prismDock registration, compiled budget (<= 294,912 B), and PRISM_
   assert.equal(doc.getElementById('ag-prism-overlay-portal'), null);
   for (const key of [
     '__agPrismDock', '__agPrismDockModules', '__agPrismDockSlots', '__agPrismDockI18n',
-    '__agPrismDockBridges', '__agPrismDockStore', '__agPrismDockUiKit', '__agPrismDockCssText', '__agPrismDockCodeHash',
+    '__agPrismDockBridges', '__agPrismDockStore', '__agPrismDockUiKit', '__agPrismDockSpecimen', '__agPrismDockCssText', '__agPrismDockCodeHash',
     '__agPrismDockBridge', '__agPrismDockResolve', '__agPrismAgyDockManaged',
     '__agPrismHostSettingsBridge', '__agPrismDockSystemAbout',
     '__agPrismDockAiProfiles', '__agPrismDockWallpaperOptics',
@@ -352,7 +353,7 @@ test('2. File & CSS hygiene for vendor/prism-dock/* and src/channels/builders-pr
       assert.deepEqual(findUniversalSelectors(text), [], `${rel} must contain 0 * universal selectors`);
     }
   }
-  assert.ok(cssCount >= 3, 'Expected at least 3 CSS files in vendor/prism-dock');
+  assert.ok(cssCount >= 4, 'Expected at least 4 CSS files in vendor/prism-dock (including dock-swiss.css)');
 });
 
 test('3. 9-locale parity, 0 Hanzi in dock-i18n-latin.js, and 0 banned game terms in vendor/prism-dock/*', () => {
@@ -1399,7 +1400,14 @@ test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt
   vm.runInContext(latinV3Src, v3Ctx, { filename: latinV3Path });
   const v3Packs = v3Box.__agPrismDockI18n?.packs || {};
   const v3Keys = Object.keys(v3Packs.en || {}).sort();
-  assert.equal(v3Keys.length, 29, 'v3 packs must expose 29 keys');
+  assert.equal(v3Keys.length, 43, 'v3 packs must expose 43 keys');
+  for (const swKey of [
+    'swSecCoreApp', 'swSecOpticsFine', 'swSecType', 'swSpecimenTag', 'swTypeSample',
+    'swSecCoreWp', 'swSecWpAdv', 'swStatModRun', 'swStatAiReady', 'swStatAiIdle',
+    'swStatWsReady', 'swStatMascotReady', 'swActionInstall', 'swActionEdit',
+  ]) {
+    assert.ok(v3Keys.includes(swKey), `v3 packs missing v2 Swiss key: ${swKey}`);
+  }
   for (const loc of CANONICAL_11) {
     assert.ok(v3Packs[loc], `v3 pack missing locale ${loc}`);
     assert.deepEqual(Object.keys(v3Packs[loc]).sort(), v3Keys, `v3 locale ${loc} key parity mismatch`);
