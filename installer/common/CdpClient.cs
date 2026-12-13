@@ -1978,6 +1978,7 @@ namespace AgyClaudeStyle
                         return false;
                     }
                     if (HasPrismOwnerToken(cmd) || HasDaemonEntryToken(cmd, false)) return true;
+                    if (MatchesNativeLockFilePid(proc.Id, pluginDir) && (cmd.Contains("boot.mjs") || cmd.Contains("main.mjs"))) return true;
                     if (!string.IsNullOrEmpty(pluginDir))
                     {
                         string normPlugin = pluginDir.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
