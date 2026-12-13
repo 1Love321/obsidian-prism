@@ -1,4 +1,7 @@
 // Obsidian Prism 遥测 Scope 归一化、远程环境隔离与 Renderer LS-RPC 路由纯函数（无原型 Mixin，供 TelemetrySubsystem 调用）
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   buildRendererRpcExpression,
   buildRendererRpcCallExpression,
@@ -15,6 +18,52 @@ import storageMessages from '../utils/service-messages-storage.cjs';
 
 const { resolveServiceLocale } = serviceLocale;
 const { getStorageMessage } = storageMessages;
+
+export const HEAVY_TRAJECTORY_DB_BYTES = 50 * 1024 * 1024;
+export const HEAVY_TRAJECTORY_RPC_MS = 1200;
+const HEAVY_STAT_TTL_MS = 60_000;
+
+export function markHeavyTrajectory(tel, cascadeId, reason = '') {
+  const cid = String(cascadeId || '').trim().toLowerCase();
+  if (!cid || !tel || typeof tel !== 'object') return false;
+  if (!(tel._heavyTrajectoryIds instanceof Set)) tel._heavyTrajectoryIds = new Set();
+  const isNew = !tel._heavyTrajectoryIds.has(cid);
+  tel._heavyTrajectoryIds.add(cid);
+  if (isNew && typeof tel.log === 'function') {
+    tel.log(`[telemetry] Heavy trajectory circuit opened for ${cid} (${reason || 'threshold'})`);
+  }
+  return isNew;
+}
+
+export function isHeavyTrajectory(tel, cascadeId, { dbSize = 0, conversationsDir = '' } = {}) {
+  const cid = String(cascadeId || '').trim().toLowerCase();
+  if (!cid || !tel || typeof tel !== 'object') return false;
+  if (tel._heavyTrajectoryIds instanceof Set && tel._heavyTrajectoryIds.has(cid)) return true;
+  const knownBytes = Number(dbSize || 0);
+  if (Number.isFinite(knownBytes) && knownBytes > HEAVY_TRAJECTORY_DB_BYTES) {
+    markHeavyTrajectory(tel, cid, `db=${Math.round(knownBytes / 1048576)}MB`);
+    return true;
+  }
+  if (tel._disableHeavyDiskStat === true) return false;
+  const convDir = conversationsDir || tel._conversationsDir || path.join(os.homedir(), '.gemini', 'antigravity', 'conversations');
+  if (!convDir || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(cid)) return false;
+  if (!(tel._heavyDbStatCache instanceof Map)) tel._heavyDbStatCache = new Map();
+  const now = Date.now();
+  const cached = tel._heavyDbStatCache.get(cid);
+  if (cached && now - cached.at < HEAVY_STAT_TTL_MS) return cached.heavy;
+  let heavy = false;
+  try {
+    const st = fs.lstatSync(path.join(convDir, `${cid}.db`));
+    if (st && !st.isSymbolicLink() && st.isFile() && st.size > HEAVY_TRAJECTORY_DB_BYTES) {
+      heavy = true;
+      markHeavyTrajectory(tel, cid, `db=${Math.round(st.size / 1048576)}MB`);
+    }
+  } catch {}
+  tel._heavyDbStatCache.delete(cid);
+  tel._heavyDbStatCache.set(cid, { at: now, heavy });
+  while (tel._heavyDbStatCache.size > 256) tel._heavyDbStatCache.delete(tel._heavyDbStatCache.keys().next().value);
+  return heavy;
+}
 
 function sanitizeScopeSegment(raw) {
   let s = String(raw || '').trim();
@@ -289,6 +338,13 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
           }
           return data;
         })
+        .catch((err) => {
+          const rpcMs = Date.now() - rpcStartedAt;
+          if (rpcMs > HEAVY_TRAJECTORY_RPC_MS) {
+            markHeavyTrajectory(tel, cid, `rpc-err=${rpcMs}ms`);
+          }
+          throw err;
+        })
         .finally(() => {
           if (tel._scopedSummariesInFlight.get(cacheKey) === req) tel._scopedSummariesInFlight.delete(cacheKey);
         });
@@ -312,8 +368,23 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
       };
       const now = Date.now();
       let cachedHit = null;
+      const existingHit = tel._scopedTrajCache.get(cacheKey) || null;
+      if (isHeavyTrajectory(tel, cid, { dbSize: Number(trajOpts?.dbSize || trajOpts?.summary?.dbSize || 0), conversationsDir: trajOpts?.conversationsDir || '' })) {
+        const peek = await tel.invokeRendererLsRpc('PeekContextState', { cascadeId }, routeOpts).catch(() => null);
+        const base = existingHit?.data && typeof existingHit.data === 'object' ? existingHit.data : null;
+        const heavySteps = Number(peek?.stepCount ?? base?.numTotalSteps ?? trajOpts?.summary?.stepCount ?? 0) || 0;
+        return {
+          ...(base || {}),
+          heavyCircuitOpen: true,
+          status: peek?.status ?? base?.status ?? trajOpts?.summary?.status ?? '',
+          numTotalSteps: heavySteps,
+          ...(peek?.contextWindowUsage ? { contextWindowUsage: peek.contextWindowUsage } : {}),
+          ...(Array.isArray(peek?.compactedAtStepIndices) ? { compactedAtStepIndices: peek.compactedAtStepIndices } : {}),
+          trajectory: base?.trajectory || { cascadeId, steps: [], generatorMetadata: [] },
+        };
+      }
       if (!bypassCache) {
-        const hit = tel._scopedTrajCache.get(cacheKey);
+        const hit = existingHit;
         if (hit) {
           cachedHit = hit;
           const stampChanged = Boolean(sumStamp && hit.sumStamp && sumStamp !== hit.sumStamp);
@@ -355,9 +426,14 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
           ? { lastStepCount: trajOpts.lastStepCount, lastStepSig: trajOpts.lastStepSig }
           : {}),
       };
+      const rpcStartedAt = Date.now();
       const req = tel
         .invokeRendererLsRpc('GetCascadeTrajectory', reqBody, routeOpts)
         .then((data) => {
+          const rpcMs = Date.now() - rpcStartedAt;
+          if (rpcMs > HEAVY_TRAJECTORY_RPC_MS) {
+            markHeavyTrajectory(tel, cid, `rpc=${rpcMs}ms`);
+          }
           if (data && data.unchanged === true && cachedHit?.data) {
             cachedHit.at = Date.now();
             cachedHit.peekAt = cachedHit.at;
@@ -372,6 +448,13 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
             }
           }
           return data;
+        })
+        .catch((err) => {
+          const rpcMs = Date.now() - rpcStartedAt;
+          if (rpcMs > HEAVY_TRAJECTORY_RPC_MS) {
+            markHeavyTrajectory(tel, cid, `rpc-err=${rpcMs}ms`);
+          }
+          throw err;
         })
         .finally(() => {
           if (tel._scopedTrajInFlight.get(cacheKey) === req) {
