@@ -767,3 +767,36 @@ test('8. Wave 5 Slice 5-A: cold start on .agy-home (no .agy-sheet) -> late-mount
   }
   assert.equal(guardUnsubCount, 1, 'destroy() must unsubscribe side-stage-sheet-guard');
 });
+
+test('9. Bug A: side-panel strip, tabs & hover-actions declare no-drag + z-index 45, preserve drag-spacer, and fix maximized last-child 46px height', () => {
+  const ssCss = ssStyles.SIDE_STAGE_CSS;
+  const artCss = artPolish.ARTIFACT_POLISH_CSS;
+  const vtabsLayout = fs.readFileSync(path.join(ROOT, 'vendor', 'side-panel-vtabs', 'vtabs-layout.css'), 'utf8');
+
+  assertCssHygiene(ssCss, 'SIDE_STAGE_CSS');
+  assertCssHygiene(artCss, 'ARTIFACT_POLISH_CSS');
+  assertCssHygiene(vtabsLayout, 'vtabs-layout.css');
+
+  for (const [label, css] of [['SIDE_STAGE_CSS', ssCss], ['ARTIFACT_POLISH_CSS', artCss]]) {
+    for (const sel of [
+      '[data-side-panel-strip="true"]',
+      '[data-testid="side-panel-tab-strip-scroller"]',
+      '.agy-aux-tab',
+      '.agy-aux-tab .agy-hover-actions',
+      '.agy-aux-tab .agy-hover-actions button',
+      '.ag-ss-native-tab',
+      '[data-ag-vtabs-tab="1"]',
+    ]) {
+      assert.ok(css.includes(sel), `${label} must target ${sel}`);
+    }
+    assert.ok(css.includes('position:relative;z-index:45;-webkit-app-region:no-drag;app-region:no-drag;'), `${label} must elevate strip/tabs to z-index 45 with no-drag`);
+    assert.ok(css.includes('[data-testid="side-panel-drag-spacer"]{-webkit-app-region:drag;app-region:drag;}'), `${label} must preserve drag-spacer app-region: drag`);
+  }
+
+  assert.ok(
+    ssCss.includes('[data-testid="aux-pane-split"]>div:last-child{position:absolute !important;top:0 !important;left:0 !important;right:0 !important;bottom:auto !important;width:100% !important;max-width:none !important;height:46px !important;min-height:46px !important;z-index:45 !important;'),
+    'Maximized main-tab aux-pane-split > div:last-child must enforce explicit 46px height and z-index 45'
+  );
+  assert.ok(vtabsLayout.includes('z-index: 45 !important;'), 'vtabs-layout.css [data-ag-vtabs-strip="1"] must elevate z-index to 45');
+  assert.equal(/app-region/i.test(vtabsLayout), false, 'vtabs-layout.css must remain app-region free');
+});
