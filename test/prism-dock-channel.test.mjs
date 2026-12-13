@@ -21,6 +21,7 @@ const DOM_SINK_RE = /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/;
 
 const DOCK_RUNTIME_FILES = [
   'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+  'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js',
   'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js', 'dock-bridges.js',
   'dock-store.js', 'dock-ui-kit.js',
   'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
@@ -1454,7 +1455,7 @@ test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt
   assert.deepEqual(Object.keys(viRt.packs).sort(), ['en', 'vi']);
   const trVi = viRt.bridges.createTranslator({ lang: 'vi', config: { language: 'vi' } });
   assert.equal(trVi('appAstraTitle'), v3Packs.vi.appAstraTitle);
-  assert.equal(trVi('tabAppearance'), 'Appearance');
+  assert.equal(trVi('tabAppearance'), 'Giao diện');
 });
 
 test('11. Wave 3B-1: auto locale keeps [en, zh-CN, sys] and Ch20 hot-reload preserves open tab, subtab, and scrollTop', () => {
@@ -1538,4 +1539,35 @@ test('11. Wave 3B-1: auto locale keeps [en, zh-CN, sys] and Ch20 hot-reload pres
   sandbox.__agPrismDockReopenState = { stale: true };
   vm.runInContext(cdp.PRISM_DOCK_REMOVE_EXPRESSION, ctx);
   assert.equal(sandbox.__agPrismDockReopenState, undefined, 'PRISM_DOCK_REMOVE_EXPRESSION must clean __agPrismDockReopenState');
+});
+
+test('12. Bug A: pinned dock width & right-slot-yield share unified --ag-dock-user-width/--dock-pin-width and block rightZ50 drag overlap', () => {
+  const layoutCss = fs.readFileSync(path.join(VENDOR_DOCK_DIR, 'dock-layout.css'), 'utf8');
+  const shellSrc = fs.readFileSync(path.join(VENDOR_DOCK_DIR, 'dock-shell.js'), 'utf8');
+
+  const pinnedRule = layoutCss.match(/:host\(\[data-dock-layout="pinned"\]\)\s*\{[^}]+\}/);
+  assert.ok(pinnedRule, 'dock-layout.css must define :host([data-dock-layout="pinned"])');
+  assert.ok(
+    pinnedRule[0].includes('var(--ag-dock-user-width, var(--dock-pin-width, 400px))'),
+    'dock-layout.css pinned width must read unified --ag-dock-user-width/--dock-pin-width variable'
+  );
+
+  const trigMatch = shellSrc.match(/const TRIG_CSS='([^']+)';/);
+  assert.ok(trigMatch, 'dock-shell.js must define TRIG_CSS');
+  const trigCss = trigMatch[1];
+  assert.ok(
+    trigCss.includes('var(--ag-dock-user-width,var(--dock-pin-width,400px))'),
+    'dock-shell.js right-slot yield must match unified --ag-dock-user-width/--dock-pin-width'
+  );
+  assert.ok(
+    trigCss.includes('html[data-ag-dock-right-slot-yield="1"] .agy-inset-shell>div.absolute.right-0{') &&
+      trigCss.includes('pointer-events:none!important') &&
+      trigCss.includes('-webkit-app-region:no-drag!important') &&
+      trigCss.includes('app-region:no-drag!important'),
+    'rightZ50 yield wrapper must disable pointer-events and drag capture over side-panel tabs'
+  );
+  assert.ok(
+    trigCss.includes('html[data-ag-dock-right-slot-yield="1"] .agy-inset-shell>div.absolute.right-0 :is(button,[role="button"],a,[data-testid="toggle-aux-sidebar"]){pointer-events:auto!important'),
+    'rightZ50 interactive controls must remain clickable'
+  );
 });

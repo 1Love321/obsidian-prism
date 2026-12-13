@@ -98,7 +98,7 @@ final class PluginManifest {
         if let rawDef = raw["defaultConfig"]?.objectValue { for (k, v) in rawDef { if case .null = v { continue }; defaultConfig[k] = v } }
         var validators = CdpHelper.createDefaultValidators()
         if let rawVal = raw["validators"]?.objectValue { for (k, v) in rawVal { if case .null = v { continue }; validators[k] = v } }
-        let version = raw["version"]?.stringValue ?? "1.0.9"
+        let version = raw["version"]?.stringValue ?? "1.1.0-beta.2"
         return PluginManifest(
             version: version,
             styleId: raw["styleId"]?.stringValue ?? "ag-prism-css",
@@ -394,7 +394,7 @@ enum CdpHelper {
         return String(h, radix: 36)
     }
 
-    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr"]
+    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr","vi","pt-BR"]
     private static let onOffValues = ["on","off"]
     private static let autoOnOffValues = ["auto","on","off"]
     private static let strictOnBoolKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
@@ -411,7 +411,7 @@ enum CdpHelper {
     ("chatFont","default","default,system-sans,noto-sans,inter,harmony,custom"),("uiFontSize","default","default,12px,14px,16px"),("codeFont","default","default,jetbrains,cascadia,sfmono,custom"),("ambientIntensity","100","0,35,70,100"),
     ("darkAura","subtle","subtle,balanced,vivid"),("thoughtView","immersive","immersive,bilingual"),("omniModule","on","O"),("linkTarget","builtin","builtin,external"),("sidebarStudio","off","O"),("hostLocalization","auto","A"),
     ("autoUpdate","off","O"),("updateChannel","stable","stable,beta"),("sidePanelVerticalTabs","off","O"),("customCss","off","O"),("uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"),
-    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),
+    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),("codexFlow","on","O"),("sideStage","on","O"),("sideStageMiniPod","off","O"),("nativeSkin","on","O"),
     ]
     private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"]
     private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
@@ -611,7 +611,7 @@ enum CdpHelper {
         }
         for k in strictOnBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toStrictOnBool(v)) } }
         for k in notOffBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toBoolOnOff(v)) } }
-        for k in ["telemetryModule","effortSliderModule","effortMemory","omniModule","sidebarStudio","autoUpdate","sidebarNavFold","projectPartitions","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver"] {
+        for k in ["telemetryModule","effortSliderModule","effortMemory","omniModule","sidebarStudio","autoUpdate","sidebarNavFold","projectPartitions","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver","codexFlow","sideStage","sideStageMiniPod","nativeSkin"] {
             if let v = out[k], case .bool(let b) = v { out[k] = .string(b ? "on" : "off") }
         }
         if out["palette"]?.stringValue == "claude" { out["palette"] = .string("warm") }
@@ -782,6 +782,7 @@ enum CdpHelper {
             let cmd = runPsQuery(pid: pid, format: "command=").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\", with: "/").lowercased()
             if cmd.isEmpty { return false }
             if cmd.contains("obsidian-prism") || cmd.contains("antigravity-prism") || cmd.contains("agy-claude-style") ||
+               cmd.contains("sidecars/daemon/boot.mjs") || cmd.contains("daemon/boot.mjs") ||
                cmd.contains("sidecars/daemon/main.mjs") || cmd.contains("daemon/main.mjs") || cmd.contains("watch.js") { return true }
             if !pluginDir.isEmpty {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
@@ -797,11 +798,11 @@ enum CdpHelper {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").lowercased()
                 if !normPlugin.isEmpty && args.contains(normPlugin) { hasPrismOwner = true }
             }
-            let hasDaemonEntry = args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
+            let hasDaemonEntry = args.contains("sidecars/daemon/boot.mjs") || args.contains("/daemon/boot.mjs") || args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
             let matchedLock = (!pluginDir.isEmpty && readNativeDaemonPid(pluginDir: pluginDir) == pid) ||
                               (readNativeDaemonPid(pluginDir: getDefaultNativePluginDir()) == pid)
             if (hasPrismOwner || matchedLock) && hasDaemonEntry { return true }
-            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && args.contains("main.mjs") { return true }
+            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && (args.contains("boot.mjs") || args.contains("main.mjs")) { return true }
             return false
         }
         return false
@@ -1131,7 +1132,9 @@ enum CdpHelper {
     static func ensureNativeDaemonRunning(pluginDir: String, cdpPort: Int? = nil, preferredApp: String? = nil, log: ((String) -> Void)? = nil) -> Bool {
         if ProcessInfo.processInfo.environment["AG_PRISM_NO_NATIVE_DAEMON"] == "1" || pluginDir.isEmpty { return false }
         if isNativeDaemonAlive(pluginDir: pluginDir) { return true }
-        let daemonEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
+        let bootEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/boot.mjs")
+        let mainEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
+        let daemonEntry = FileManager.default.fileExists(atPath: bootEntry) ? bootEntry : mainEntry
         guard FileManager.default.fileExists(atPath: daemonEntry) else { return false }
         let runtime: (executable: String, runAsNode: Bool)? =
             findAntigravityNodeRuntime(preferredApp: preferredApp) ?? findFallbackNodeExecutable().map { ($0, false) }
@@ -1218,6 +1221,7 @@ enum CdpHelper {
                 }
                 if lowerCmd.contains("--type=") ||
                    lowerCmd.contains("sidecar_sdk") ||
+                   lowerCmd.contains("boot.mjs") ||
                    lowerCmd.contains("main.mjs") ||
                    lowerCmd.contains("watch.js") {
                     continue
@@ -1334,7 +1338,9 @@ enum CdpHelper {
     }
 
     private static func isSidecarOrWatcherCommand(_ lowerCmd: String) -> Bool {
-        return lowerCmd.contains("sidecars/daemon/main.mjs") ||
+        return lowerCmd.contains("sidecars/daemon/boot.mjs") ||
+            lowerCmd.contains("/daemon/boot.mjs") ||
+            lowerCmd.contains("sidecars/daemon/main.mjs") ||
             lowerCmd.contains("/daemon/main.mjs") ||
             lowerCmd.contains("sidecar_sdk") ||
             lowerCmd.contains("obsidian-prism-watcher") ||
@@ -1636,7 +1642,7 @@ enum CdpHelper {
             "      try { window.__agPrismSidebar?.destroy?.(); } catch {}\n      try { delete window.__agPrismSidebar; } catch {}\n" +
             "      try { if (document.documentElement) ['data-ag-prism-mode', 'data-ag-prism-chat-kind', 'data-ag-prism-chat-telemetry', 'data-ag-cs-space', 'data-ag-cs-space-palette', 'data-ag-cs-space-accent'].forEach((a) => document.documentElement.removeAttribute(a)); } catch {}\n" +
             "    } else { try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {} }\n" +
-            "    try { const hiMode = effectiveCfg.hostLocalization; const hiLang = effectiveCfg.language; const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim(); if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off'); else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on'); else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'tr' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|tr(?:$|-))/i.test(navL))) window.__agPrismHostI18n?.destroy?.(); else window.__agPrismHostI18n?.setMode?.('auto'); } catch {}\n" +
+            "    try { const hiMode = effectiveCfg.hostLocalization; const hiLang = effectiveCfg.language; const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim(); if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off'); else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on'); else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'tr' && hiLang !== 'vi' && hiLang !== 'pt-BR' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|(?:tr|vi|pt)(?:$|-))/i.test(navL))) window.__agPrismHostI18n?.destroy?.(); else window.__agPrismHostI18n?.setMode?.('auto'); } catch {}\n" +
             "    if (document.documentElement) {\n" +
             "      if (effectiveCfg && effectiveCfg.thoughtTranslate && effectiveCfg.thoughtTranslate !== 'off') document.documentElement.setAttribute('data-ag-prism-thought-view', effectiveCfg.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');\n" +
             "      else document.documentElement.removeAttribute('data-ag-prism-thought-view');\n" +

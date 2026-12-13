@@ -414,7 +414,10 @@ export class UpdateStorageSubsystem {
     const execPath = hooks?.execPath || process.execPath;
     const execArgv = Array.isArray(hooks?.execArgv) ? [...hooks.execArgv] : [...process.execArgv];
     const hasEntryArg = typeof rawArgv[1] === 'string' && rawArgv[1].trim().length > 0;
-    const fallbackScript = path.join(this.rootDir || '.', 'sidecars', 'daemon', 'main.mjs');
+    const bootCandidate = path.join(this.rootDir || '.', 'sidecars', 'daemon', 'boot.mjs');
+    const fallbackScript = fs.existsSync(bootCandidate)
+      ? bootCandidate
+      : path.join(this.rootDir || '.', 'sidecars', 'daemon', 'main.mjs');
     const scriptAndArgs = hasEntryArg
       ? rawArgv.slice(1)
       : [
@@ -601,14 +604,14 @@ export class UpdateStorageSubsystem {
       this._updateInitialTimer = setTimeout(() => {
         this._updateInitialTimer = null;
         if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
+          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
         }
       }, this._updateCheckInitialDelayMs);
       this._updateInitialTimer?.unref?.();
 
       this._updateIntervalTimer = setInterval(() => {
         if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
+          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
         }
       }, this._updateCheckIntervalMs);
       this._updateIntervalTimer?.unref?.();

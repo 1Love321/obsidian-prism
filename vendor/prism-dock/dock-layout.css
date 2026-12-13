@@ -13,7 +13,7 @@
 :host([data-dock-layout="pinned"]) {
   position: relative;
   flex: 0 0 auto;
-  width: var(--dock-pin-width, 400px);
+  width: clamp(340px, min(var(--ag-dock-user-width, var(--dock-pin-width, 400px)), max(340px, 44vw)), min(560px, max(340px, calc(100vw - 560px))));
   min-width: 340px;
   max-width: min(560px, max(340px, calc(100vw - 560px)));
   height: 100%;
@@ -463,6 +463,27 @@
 .dock-slot { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .dock-modal-layer { position: fixed; inset: 0; z-index: 10040; pointer-events: none; -webkit-app-region: no-drag; app-region: no-drag; }
 .dock-modal-layer[hidden] { display: none; -webkit-app-region: none; app-region: none; }
+.dock-modal-backdrop { position: fixed; inset: 0; z-index: 10040; background: rgba(0, 0, 0, 0.58); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; pointer-events: auto; }
+.dock-modal-card, .dock-modal { width: min(368px, 92vw); max-height: 86vh; overflow-y: auto; padding: 18px 18px 16px; border-radius: 15px; background: var(--dock-solid); border: 1px solid var(--hairline-strong); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56); display: flex; flex-direction: column; gap: 12px; }
+.dock-modal-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.modal-desc, .dock-modal-body { margin: 0; font-size: 12px; line-height: 1.65; color: var(--ink-secondary); }
+.dock-modal-body, .dock-modal-stack, .dock-form { display: flex; flex-direction: column; gap: 10px; }
+.modal-check-row, .dock-check-row { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px; border-radius: 10px; background: var(--mod-card-bg); border: 1px solid var(--hairline); font-size: 12px; line-height: 1.55; cursor: pointer; }
+.modal-check-row.is-danger { background: var(--danger-soft); color: var(--danger); }
+.modal-check-row input, .dock-check-row input { margin-top: 3px; flex-shrink: 0; accent-color: var(--ink-primary); }
+.dock-form-field { display: flex; flex-direction: column; gap: 4px; }
+.dock-form-label { font-size: 11.5px; color: var(--ink-secondary); }
+.dock-form-hint { font-size: 11px; color: var(--ink-muted); line-height: 1.45; }
+.dock-form-error { font-size: 11.5px; color: var(--danger); line-height: 1.5; }
+.dock-modal-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.profile-list { display: flex; flex-direction: column; gap: 8px; }
+.dock-profile-item { padding: 10px 12px; border-radius: 11px; background: var(--mod-card-bg); border: 1px solid var(--hairline); display: flex; flex-direction: column; gap: 7px; }
+.dock-profile-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.dock-profile-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.dock-profile-title > strong { font-size: 12.5px; font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock-profile-meta { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.dock-profile-badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.dock-profile-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .dock-toast-layer {
   position: fixed; left: 50%; bottom: 20px; transform: translate3d(-50%, 0, 0); z-index: 10050;
   display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;

@@ -1,4 +1,4 @@
-// 第二十通道（Ch20 Prism Dock 右侧棱镜控制坞）按需独立构建器：CSS 压缩打包 + 9 语种全量词典压缩 + Shadow DOM 壳与 6 大 Tab 合包
+// Ch20 Prism Dock 按需构建器：CSS + 11 语种词典压缩 + Shadow DOM 壳与 6 大 Tab 合包
 'use strict';
 
 const fs = require('fs');
@@ -30,6 +30,7 @@ const {
 } = require('../compiler/js-serializer.cjs');
 const { minifyEmbeddedGlslTemplates } = require('../compiler/part-preprocess.cjs');
 const {
+  DOCK_I18N_REL_FILES,
   normalizeDockLocale,
   packI18nTextExpr,
   extractCompactI18nData,
@@ -114,7 +115,7 @@ function buildAuxDockBundle(spec, opts = null) {
   return expr;
 }
 
-// 星辰像素酒馆按需舞台包独立编译（禁止合入 Ch20 buildPrismDockExpression，保持关闭态 0 B）
+// 像素酒馆独立按需舞台包（关态 0 B）
 function buildMascotStageBundleExpression(opts = null) {
   return buildAuxDockBundle({
     sentinelRel: 'vendor/clawd-mascot/octopath-stage-webgl.js',
@@ -133,7 +134,7 @@ function buildMascotStageBundleExpression(opts = null) {
   }, opts);
 }
 
-// Wallpaper Engine 场景属性编辑器与 DLC 横幅按需包（不合入 Ch20，未启用/未点击 Scene 时 0 B 占用）
+// WE 场景属性编辑器按需包（关态 0 B）
 function buildWePropsBundleExpression(opts = null) {
   return buildAuxDockBundle({
     sentinelRel: 'vendor/prism-dock/dock-we-props.js',
@@ -150,7 +151,7 @@ function buildWePropsBundleExpression(opts = null) {
   }, opts);
 }
 
-// 壁纸工坊双区画廊与 DLC 引导按需包（不合入 Ch20，未打开壁纸画廊时 0 B 占用）
+// 壁纸工坊双区画廊按需包（关态 0 B）
 function buildWpGalleryBundleExpression(opts = null) {
   return buildAuxDockBundle({
     sentinelRel: 'vendor/prism-dock/dock-wp-gallery.js',
@@ -167,45 +168,20 @@ function buildWpGalleryBundleExpression(opts = null) {
   }, opts);
 }
 
-const PRISM_DOCK_CSS_FILES = Object.freeze([
-  'vendor/prism-dock/dock-tokens.css',
-  'vendor/prism-dock/dock-layout.css',
-  'vendor/prism-dock/dock-components.css',
-]);
-
+const dockPath = (f) => `vendor/prism-dock/${f}`;
+const PRISM_DOCK_CSS_FILES = Object.freeze(['dock-tokens.css', 'dock-layout.css', 'dock-components.css'].map(dockPath));
 const PRISM_DOCK_JS_FILES = Object.freeze([
-  'vendor/prism-dock/dock-i18n-cjk.js',
-  'vendor/prism-dock/dock-i18n-latin.js',
-  'vendor/prism-dock/dock-i18n-v2-cjk.js',
-  'vendor/prism-dock/dock-i18n-v2-latin.js',
-  'vendor/prism-dock/dock-i18n-v3-cjk.js',
-  'vendor/prism-dock/dock-i18n-v3-latin.js',
-  'vendor/prism-dock/dock-bridges.js',
-  'vendor/prism-dock/dock-store.js',
-  'vendor/prism-dock/dock-ui-kit.js',
-  'vendor/prism-dock/dock-tab-appearance.js',
-  'vendor/prism-dock/dock-tab-wallpaper-optics.js',
-  'vendor/prism-dock/dock-tab-wallpaper.js',
-  'vendor/prism-dock/dock-tab-workspace.js',
-  'vendor/prism-dock/dock-tab-mascot.js',
-  'vendor/prism-dock/dock-tab-ai-profiles.js',
-  'vendor/prism-dock/dock-tab-ai.js',
-  'vendor/prism-dock/dock-tab-system-modules.js',
-  'vendor/prism-dock/dock-tab-system-about.js',
-  'vendor/prism-dock/dock-tab-system.js',
+  ...DOCK_I18N_REL_FILES,
+  ...[
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js',
+    'dock-tab-wallpaper.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
+    'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
+  ].map(dockPath),
   'src/runtime/theme-toggle.js',
-  'vendor/prism-dock/dock-host-trigger.js',
-  'vendor/prism-dock/dock-shell.js',
+  dockPath('dock-host-trigger.js'),
+  dockPath('dock-shell.js'),
 ]);
-
-const I18N_REL_SET = new Set([
-  'vendor/prism-dock/dock-i18n-cjk.js',
-  'vendor/prism-dock/dock-i18n-latin.js',
-  'vendor/prism-dock/dock-i18n-v2-cjk.js',
-  'vendor/prism-dock/dock-i18n-v2-latin.js',
-  'vendor/prism-dock/dock-i18n-v3-cjk.js',
-  'vendor/prism-dock/dock-i18n-v3-latin.js',
-]);
+const I18N_REL_SET = new Set(DOCK_I18N_REL_FILES);
 
 const TPL_SAFE_PREV = new Set(['(', '[', ',', '=', ':', '?', 'return', '=>', '??', '||', '&&']);
 const TPL_SAFE_NEXT = new Set([')', ']', ',', ';', '}', ':']);
@@ -281,7 +257,6 @@ function splitSimpleTemplates(tokens) {
   }
   return out;
 }
-
 const ONE_CHAR_CANDIDATES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ$'.split('');
 
 function collectFreeOneCharIds(moduleTokenLists) {
@@ -315,7 +290,7 @@ function manglePerModuleSafe(tokens, reservedOneChar) {
   return cut < mangled.length ? mangled.slice(cut + 1) : mangled;
 }
 
-// 核心运行时纯数据池 + CSS + 9 语词典联合 Deflate/BasE91 静态打包（0 eval / 0 new Function）
+// 数据池 + CSS + 词典 Deflate/Base91 打包（0 eval）
 function compileMergedDockCore(combined, i18nFlat = '', minCss = '') {
   try {
     const tokens = tokenizeJs(combined);
@@ -651,7 +626,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
     });
   }
 
-  // 第二十通道独立注入（Ch20 Prism Dock 右侧棱镜控制坞）：关闭态 0 B 跳过，支持热重载复用与无损重建
+  // Ch20 独立注入：关态 0 B，支持热重载复用与重建
   function buildPrismDockExpression(config = null, opts = null) {
     let resolvedCfg = config;
     let resolvedOpts = opts;

@@ -2,7 +2,7 @@
 if (typeof module === 'object' && module.exports) module.exports = factory;
 else root.__agCsUiMain = factory;
 })(typeof globalThis !== 'undefined' ? globalThis : window, function (initialConfig) {
-const VERSION = '1.0.9';
+const VERSION = '1.1.0-beta.2';
 const D = document, W = window, GT = globalThis, ST = setTimeout, CT = clearTimeout, O = Object, AF = Array.from, isA = Array.isArray, M = Math, mx = M.max, mn = M.min, rd = M.round, SJ = JSON.stringify, LS = typeof localStorage !== 'undefined' ? localStorage : null;
 const cT = (t) => { if (t) CT(t); return 0; }, dNow = () => Date.now(), pNow = () => performance.now();
 const isFn = (v) => typeof v === 'function', isS = (v) => typeof v === 'string', isO = (v) => !!(v && typeof v === 'object');
@@ -243,7 +243,7 @@ for (const v of [cfg.language, cfg.lang, baseCfg?.language, baseCfg?.lang]) { co
 if (!raw) raw = (typeof navigator !== 'undefined' && (navigator.language || navigator.languages?.[0])) || 'en';
 if (isFn(i18nCore?.normalizeLanguage)) return i18nCore.normalizeLanguage(raw, 'en');
 const low = lcw(raw).trim().replace(/_/g, '-');
-return low.startsWith('zh') ? (/tw|hk|mo|hant/.test(low) ? 'zh-TW' : 'zh-CN') : low.match(/^(en|ja|ko|es|fr|de|tr)(?:-|$)/)?.[1] || 'en';
+return low.startsWith('zh') ? (/tw|hk|mo|hant/.test(low) ? 'zh-TW' : 'zh-CN') : /^pt(?:-|$)/.test(low) ? 'pt-BR' : low.match(/^(en|ja|ko|es|fr|de|tr|vi)(?:-|$)/)?.[1] || 'en';
 };
 
 const uiText = (lang = getLang()) => getLocalesMod()?.getUiStrings?.(lang) || {};
@@ -726,7 +726,7 @@ lastCrystalPrismCore = cp || null;
 lastAbsorbedSyncKey = key;
 for (const x of [tel, eff, th]) safe(() => x?.sync?.(cfg));
 if (crystalArrived) syncMP(latestPrimaryModelInfo);
-safe(() => { if ((hiMode !== 'off' && curLang !== 'zh-CN' && curLang !== 'tr') || (cfg.compatSeeded === true && hiMode === 'off')) { dstr(hiInst); ra(de(), 'data-ag-prism-host-i18n'); } else if (isFn(hiInst?.setMode)) hiInst.setMode(hiMode === 'on' ? 'on' : hiMode === 'off' ? 'off' : 'auto'); });
+safe(() => { if ((hiMode !== 'off' && curLang !== 'zh-CN' && curLang !== 'tr' && curLang !== 'vi' && curLang !== 'pt-BR') || (cfg.compatSeeded === true && hiMode === 'off')) { dstr(hiInst); ra(de(), 'data-ag-prism-host-i18n'); } else if (isFn(hiInst?.setMode)) hiInst.setMode(hiMode === 'on' ? 'on' : hiMode === 'off' ? 'off' : 'auto'); });
 safe(() => (onOffMode('omniModule') === 'off' ? dstr(omni) : omni?.sync?.(cfg, meta)));
 safe(() => sb?.sync?.(cfg, sbMeta)); safe(() => ctxMenu?.sync?.({ enabled: ctxEnabled, lang: curLang, motionLevel: motionLv }));
 safe(() => byId(SETTINGS_SEC_ID)?.__prismMountThoughtUi?.());
@@ -1120,6 +1120,16 @@ if (awaitingNow !== lastSyncedAwaitingDecision || freshErrorEdge) { lastSyncedAw
 const clrPb = (e) => { ra(e, A_PB); rp(e, '--ag-px'); rp(e, '--ag-py'); };
 const Q_RIM_SEL = '[data-testid="queued-messages-card"], [data-testid="interaction-takeover-card"]';
 const A_TC = 'data-ag-cs-top-card', TOP_CARD_TIDS = new Set([T_IN, T_IP, T_CC, T_CP]);
+const TOP_SB_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|\u9876\u90e8|\u9802\u90e8|\u5148\u982d|\ub9e8\s*\uc704|arriba|haut|oben|yukari|len\s*dau|topo)/i;
+const isScrollTopBtn = (e) => {
+if (!e) return false;
+const c = clsOf(e) || String(ga(e, 'class') || '');
+if (clHas(e, 'bottom-4') || /\bbottom-\d+\b/.test(c)) return false;
+if (clHas(e, 'top-4') || /\btop-\d+\b/.test(c)) return true;
+if (TOP_SB_RE.test(`${ga(e, 'aria-label') || ''} ${ga(e, 'title') || ''} ${tidOf(e)}`) || (e.style?.top && !e.style?.bottom)) return true;
+const d = ga(qs(e, 'path'), 'd') || '';
+return Boolean(d && incS(d, 'L480-780') && !incS(d, 'L480-180'));
+};
 const syncQueuedPrismBoxes = () => {
 const qCards = qaD(`${Q_RIM_SEL},${_ts(T_SQ)},${_ts(T_SQC)},${_ts(T_IN)},${_ts(T_IP)},${_ts(T_CC)},${_ts(T_CP)},.agy-takeover-frame`);
 const sbBtns = qaD('.agy-scroll-bottom');
@@ -1136,7 +1146,7 @@ if (isTc) setAttrIfChanged(q, A_TC, '1');
 } else if (ha(q, A_PB) || ha(q, AR) || ha(q, A_TC)) { clrPb(q); ra(q, AR); ra(q, A_TC); anyOff = true; }
 }
 for (const sb of sbBtns) {
-if (allow) {
+if (allow && !isScrollTopBtn(sb)) {
 if (ga(sb, A_PB) !== '1' || ga(sb, AR) !== 'bottom') anyNew = true;
 if (ha(sb, A_PM)) ra(sb, A_PM);
 sas(sb, [[A_PB, '1'], [AR, 'bottom']]);
@@ -1830,6 +1840,29 @@ if (hb) dirtyAddedRoots.add(el);
   };
   let hadModelPanelOpen = false;
   const scanTh = () => getThoughtTranslateMode() !== 'off' && safe(() => getTh()?.scan?.());
+  const isConvOuterPinTarget = (e) => isElementLike(e) && tidOf(e) !== 'autoscroll-viewport' && ga(e, 'data-has-browser-hole') !== 'true' && (tidOf(e) === T_CV || ga(e, 'data-tiling-pane') === 'top');
+  const pinConvOuterScroll = (el) => { if (isConvOuterPinTarget(el) && typeof el.scrollTop === 'number' && el.scrollTop !== 0) el.scrollTop = 0; };
+  const measureConvPin = (fc) => {
+    if (!fc || isDis(fc)) return null;
+    const ib = qs(fc, S_IB);
+    let cw = ib;
+    while (cw && cw[K_PE] !== fc) cw = cw[K_PE];
+    if (!cw && ib && chOf(fc)) for (const ch of chOf(fc)) if (ch === ib || hasIn(ch, ib) || qs(ch, S_IB)) { cw = ch; break; }
+    if (!cw || cw === fc) return { cw: null, ov: false };
+    const cvH = fc.clientHeight || rc(fc)?.height || 0, cwSH = cw.scrollHeight || rc(cw)?.height || 0, fcSH = fc.scrollHeight || 0;
+    return { cw, ov: (cvH > 160 && cwSH > Math.floor(cvH * 0.62)) || (cvH > 0 && fcSH > cvH + 2 && cwSH > 120) };
+  };
+  const syncConvPin = (fc, info) => {
+    if (!fc || isDis(fc)) return;
+    pinConvOuterScroll(fc);
+    pinConvOuterScroll(cl(fc, '[data-tiling-pane="top"]'));
+    const cw = info?.cw;
+    if (cw) {
+      if (info.ov) { if (ga(cw, 'data-ag-cs-comp-overflow') !== '1') sa(cw, 'data-ag-cs-comp-overflow', '1'); }
+      else if (ha(cw, 'data-ag-cs-comp-overflow')) ra(cw, 'data-ag-cs-comp-overflow');
+    }
+    for (const ch of chOf(fc) || []) if (ch !== cw && ha(ch, 'data-ag-cs-comp-overflow')) ra(ch, 'data-ag-cs-comp-overflow');
+  };
 const runSync = (forceFull = false) => {
     if (destroyed) return;
     const t0 = pNow(), sc = scCtl;
@@ -1842,6 +1875,8 @@ const runSync = (forceFull = false) => {
     clrS(); setAllDirty(false);
     const prevWasInHome = sc.heroState.wasInHome, prevWasInConv = sc.heroState.wasInFormalConv, effectiveFull = !!(forceFull || flags.f);
     const measured = measureSyncPhase(flags, effectiveFull), { inHome, ih, formalConv: fc, ci, sw, cidSwitched, ae: deferHeavyConvWork, mp, mc, sidebarSnap, visibleChangedHeaders: vh, lo } = measured;
+    const pinCv = fc || (!inHome ? findConvForTarget(qsD(S_CV)) : null);
+    const convPinInfo = !inHome && pinCv ? measureConvPin(pinCv) : null;
     if (inHome) { lastFmCv = null; lastFormalCascadeId = ''; }
     else if (fc) { lastFmCv = fc; lastFormalCascadeId = ci; }
     if (sw || cidSwitched || (inHome && prevWasInConv)) { sc.cancelDeferredHydration?.(); getDomBus()?.cancelGroup?.('conv:'); }
@@ -1849,6 +1884,7 @@ const runSync = (forceFull = false) => {
     const deferRoutePostSync = !effectiveFull && routeJumped && !deferHeavyConvWork && perfStats.syncCount > 0 && isFn(getDomBus()?.scheduleTask);
     const { f, r, c, l, o, t, s, g, a, b, m, tk, cf } = flags, frc = !!(f || r || c);
     runGuardedMut(() => {
+      if (!inHome && pinCv) syncConvPin(pinCv, convPinInfo);
       syncStrictInputFocus(true);
       applyRootAttrs(effectiveFull);
       if (effectiveFull || c) getTpGuard()?.syncThirdPartyMutex?.({ doc: D, win: W });
@@ -2342,9 +2378,11 @@ let rootObsHandle = null;
 
 
 const CAP_PASSIVE = { capture: true, passive: true };
+const onDocScrollPin = (ev) => { if (!destroyed) pinConvOuterScroll(ev?.target); };
 const CARET_LISTENERS = spB('keyup:1|mouseup:0|input:1|selectionchange:1|focusin:0|focusout:0|scroll:0|compositionupdate:1|compositionend:1').map((s) => { const [e, c] = spB(s, ':'); return [e, onDocCaretEvent, c === '1' ? true : CAP_PASSIVE]; });
 const DOC_LISTENERS = [
 ['pointerdown', onDocPointerDown, CAP_PASSIVE],
+['scroll', onDocScrollPin, CAP_PASSIVE],
 ['transitionend', onDocTransitionEnd, CAP_PASSIVE],
 ['visibilitychange', onDocVisibilityChange, true],
 ];
@@ -2384,7 +2422,7 @@ blRaf = cAF(blRaf); pendBlVps.clear(); clrS(bleedEls); dirtyTableRemoved = false
 clearWinBlur(); finishResizing(false); unmountCrab();
 safe(() => offIo?.disconnect?.()); offIo = null; offObs.clear(); raAll(OFF_A);
 for (const t of pulseHealTimers) CT(t);
-pulseHealTimers.clear(); syncMotionOffStyle(false); safe(() => { const g = getTpGuard(); g?.cancelCompatSeedProbe?.(); g?.clearThirdPartyMutex?.(D); }); raAll('data-ag-cs-native-footer-right'); raAll('data-ag-ext-plugin'); scCtl.disconnectStreamObserver?.();
+pulseHealTimers.clear(); syncMotionOffStyle(false); safe(() => { const g = getTpGuard(); g?.cancelCompatSeedProbe?.(); g?.clearThirdPartyMutex?.(D); }); raAll('data-ag-cs-native-footer-right'); raAll('data-ag-ext-plugin'); raAll('data-ag-cs-comp-overflow'); scCtl.disconnectStreamObserver?.();
 cPoll(); cancelHostEnhancerSync(); resetEnhancerDirty();
 storeDebounce = cT(storeDebounce) || null;
 caretFrameRaf = cAF(caretFrameRaf); wpVarsRaf = wpVarsRaf > 1 ? cAF(wpVarsRaf) : 0; caretTypingFrame = 0; caretTypingEd = caretTypingNode = null; typingShedCtl?.dispose?.(); lastRootSig = '';

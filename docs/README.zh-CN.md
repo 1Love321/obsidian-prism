@@ -14,7 +14,7 @@
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.0.9-0f172a?style=flat-square" alt="Version 1.0.9" />
+  <img src="https://img.shields.io/badge/Version-1.1.0--beta.2-0f172a?style=flat-square" alt="Version 1.1.0-beta.2" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
@@ -24,7 +24,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="../assets/screenshots/hero-light.webp" />
-  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.0.9 界面演示" />
+  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.0-beta.2 界面演示" />
 </picture>
 
 <sub>以上画面由离线渲染舞台直接运行本仓库前端源码逐帧录制，示例工作区与对话内容均为虚构。</sub>
@@ -34,7 +34,7 @@
 > **非官方社区项目与商标免责声明 (Non-Affiliation Disclaimer)**
 >
 > **Obsidian Prism is an independent open-source project and is not affiliated with or endorsed by Google LLC.**
-> 本项目为独立的开源社区工程，与 Google LLC 无任何隶属、赞助或官方背书关系；文中提及的 “Antigravity” 与 “Google” 仅作兼容性说明用途。
+> 本项目为独立的开源社区工程，与 Google LLC 无任何隶属、赞助或官方背书关系；文中提及的 “Antigravity” 与 “Google” 仅作兼容性说明用途。安装前请先阅读文末完整 [**五维免责声明与安全边界说明**](#免责声明与安全边界说明)。
 
 ---
 
@@ -104,7 +104,7 @@
 <details>
 <summary><strong>技术细节：性能、安全边界、遥测与配置（点击展开）</strong></summary>
 
-**Obsidian Prism (`v1.0.9`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供 Smoked Obsidian 视觉界面、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及官方按需 DLC 扩展：
+**Obsidian Prism (`v1.1.0-beta.2`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供 Smoked Obsidian 视觉界面、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及官方按需 DLC 扩展：
 
 - **四套深浅配色与细节微调**：内置深色（`obsidian` 深空黑曜、`warm` 暖炭玄岩）与瓷白精修浅色（`crystal` 白昼冷晶、`alabaster` 暖白画册）共四套主题，支持跟随系统/宿主亮暗切换与 `external` 主题穿透；统一 Smoked Obsidian 烟熏黑曜切面；提供 5 档工业强调色（跟随模型 / 钴蓝 `cobalt` / 鸢尾紫 `iris` / 琥珀金 `amber` / 纯银钛单色 `mono`）、可选 `Ch22` `prism`/`aura` 用户气泡与 `duotone` 权限图标、3 档全局圆角、4 档代码等宽字体与连字开关、环境光浓度调节。
 - **300Hz 零降质性能优化、五级水墨流式淡入与 `0fps` 语义余晖**：坚持零砍画质——保留核心浮层毛玻璃质感与丝滑 GPU 合成动画，通过作用域 `WeakMap` 可见性缓存与 `ResizeObserver` 消除交互回流（鼠标连续扫过 `92.7 → 300.0 fps`），加载期展开顶层 `:is()`（Blink `universal-via-:is` `230 → 0`、总通用规则 `-85.93%`），将 `overview-panel` 毛玻璃解耦至独立静态 `::before` 层，采用线性光 `lmix()` + 3 通道 TPDF 抖动消除暗部色带；流式吐字基于 `CSS.highlights` 五级水墨淡入（零 DOM 包裹、零回流），在前台 `balanced`/`quality` 恢复 `conv-aura` 低频双谐波轻柔空闲微动效并在失焦或 `performance` 档进入严格 `0fps` 休眠。
@@ -201,7 +201,7 @@ npm run build:agy-dock         # 构建 AGY Dock 官方托管插件包 (.zip)
 #### 仓库核心目录结构
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.0.9)
+├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.1.0-beta.2)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 许可证、附加署名声明与仓库引用元数据
 ├── THIRD_PARTY_NOTICES.md              # 吸收整合的上游 MIT 项目完整版权与许可声明
 ├── assets/                             # 插件矢量图标与说明文档截图资源
@@ -255,7 +255,7 @@ obsidian-prism/
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.0.9},
+  version      = {1.1.0-beta.2},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }
@@ -293,3 +293,13 @@ obsidian-prism/
 - **代码签名计划与策略**：完整签名范围、公开 CI 签名流程与团队审签治理请见 [**`docs/CODE_SIGNING_POLICY.md`**](./CODE_SIGNING_POLICY.md)。Windows 官方发版产物（`obsidian-prism-wgc-bridge.exe`、`obsidian-prism-watcher.exe` 与 `obsidian-prism-installer.exe`）计划采用 [SignPath.io](https://signpath.io/) 提供的免费开源代码签名服务，并由 [SignPath Foundation](https://signpath.org/) 颁发证书；可复现 `@v3.2` 签名流水线已集成于 [`.github/workflows/release.yml`](../.github/workflows/release.yml)，**待公开仓库 CI 签名管道启用后于官方公开标签发版生效**（在签名管道正式启用前，未签名构建仍可能触发系统初次运行提示）。
 - **开源协议、项目成员与安全政策**：本项目采用 **[`GPL-3.0-only`](../LICENSE)** 开源许可（附 [`NOTICE`](../NOTICE) 归属声明），全部源码公开可审计且零运行期外部 npm 依赖；项目维护者与社区贡献者名单见 [`docs/CONTRIBUTORS.md`](./CONTRIBUTORS.md)，安全漏洞披露与证书撤销机制见 [`.github/SECURITY.md`](../.github/SECURITY.md)。
 - **发版产物验真**：每次 GitHub Release 均附带由公开 CI 生成的 `SHA256SUMS.txt` 校验清单；用户可随时核对文件 SHA-256 哈希，并在签名管道启用后通过 PowerShell `Get-AuthenticodeSignature` 核验 Authenticode 数字签名。
+
+---
+
+## 免责声明与安全边界说明
+
+1. **非官方归属与商标边界**：**Obsidian Prism** 是基于 `GPL-3.0-only` 协议发布的独立非官方社区开源项目，**与 Google LLC 及 Antigravity 官方团队无任何隶属、赞助或官方背书关系**；文档中出现的 `"Google"` 与 `"Antigravity"` 仅用于兼容性描述与说明。
+2. **GPL-3.0 `"AS IS"` 无担保条款与宿主升级兼容风险**：本软件依据 [`GPL-3.0-only`](../LICENSE) 第 15–16 条按**「现状（`"AS IS"`）」**提供，不附带任何明示或默示担保。上游 Antigravity 宿主客户端升级（UI / DOM / CSS / 内部 RPC 变更）在适配完成前可能暂时影响或中断部分注入体验，用户须自行评估并承担使用风险。
+3. **账号合规安全与高危工具严格划界**：上游账号风控策略与服务条款会独立演进，用户须自行评估其所在组织规范与上游条款的合规性。**核心安全底线**：Obsidian Prism **严格定位于纯界面与工作台体验增强**——**零 `app.asar` 二进制篡改**、**零凭据/令牌窃取**、**零 API 代理/中转**、**零多号切换器**；所有遥测与 AI 辅助模块（`Ch13` 遥测、`Ch5` 思考转译、`Ch11` 提示词建议器）均保持按需开关与 Opt-in，且对本地官方状态保持只读。
+4. **数据备份与供应链/篡改分支验真**：安装或升级前请务必备份本地设置与工作区数据（可使用内置配置 `export` 导出与会话 `archive` 归档工具）。请**仅**从官方 [**`RMvdesi/obsidian-prism` Releases**](https://github.com/RMvdesi/obsidian-prism/releases) 下载二进制与安装归档，并核对公开 CI 生成的 `SHA256SUMS.txt` 校验摘要（以及签名管道启用后的代码签名，见 [`CODE_SIGNING_POLICY.md`](./CODE_SIGNING_POLICY.md)），防范非官方篡改分支或二次打包产物。
+5. **用户自带 API Key、费用及自定义素材版权**：当用户自行配置外部 LLM 接口或密钥（如思考转译 `Ch5` 或提示词建议器 `Ch11` 的 BYOK 场景）时，密钥安全、账单费用、配额限制及数据隐私合规均由用户自行承担；用户自行导入的 `custom.css`、自定义字体、图片、视频或 Steam 创意工坊壁纸素材，其版权与许可合规亦由用户自行负责。

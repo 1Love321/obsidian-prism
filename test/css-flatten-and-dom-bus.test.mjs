@@ -606,8 +606,19 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
     'model selector wrapper must flex to 100% available space'
   );
   assert.ok(
-    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){flex:0 1 auto !important;max-width:100% !important;min-width:0 !important;overflow:hidden !important;text-overflow:ellipsis !important;'),
+    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){flex:0 1 auto !important;max-width:100% !important;min-width:0 !important;overflow:clip visible!important;text-overflow:ellipsis !important;'),
     'model selector text span must allow full width while keeping ellipsis shrink'
+  );
+  assert.ok(
+    css.includes('& [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap){') &&
+      css.includes('overflow:clip visible!important;') &&
+      css.includes('& [data-testid="permissions-selector-trigger"]>span{max-width:128px;color:inherit!important;overflow:clip visible;'),
+    'PR #413 / Issue #426: model & permissions triggers must prevent vertical text-box clipping while preserving overflow-x clip'
+  );
+  const effortSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'), 'utf8');
+  assert.ok(
+    effortSrc.includes('min-width:0;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;text-box:normal'),
+    'PR #413: model selector menuitem Extra High label must avoid vertical clipping'
   );
   // Narrow collapse guard still intact so telemetry/right buttons never break
   assert.ok(css.includes('&[data-t~="1"] [data-testid="model-selector-trigger"]>span:not([data-testid="model-selector-icon"]):not(.ag-pp-mini-keycap)'));
@@ -700,11 +711,11 @@ test('Conversation viewport stability: bottom-16 content-visibility exemption & 
   // 2) Eliminate double-counted native 48px spacer and recalibrate native 75cqh turn min-height under 76px crab clearance
   const crabNonChat = 'html[data-ag-cs-style][data-ag-cs-has-crab="1"]:not([data-ag-prism-mode="chat"])';
   assert.ok(
-    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col+.h-px+div:not([data-testid])[style*="height: 48px"]{height:0 !important`),
+    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col+.h-px+div:not([data-testid])[style*="height: 48px"]{height:0!important`),
     'only the unlabelled 48px decoration may collapse; detached history loading space must keep its native height'
   );
   assert.ok(
-    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start[style*="75cqh"]{min-height:max(0px,calc(75cqh - 77px)) !important`),
+    flat.includes(`${crabNonChat} [data-testid="conversation-view"] [data-testid="autoscroll-viewport"] .relative.flex.flex-col>div.flex.items-start[style*="75cqh"]{min-height:max(0px,calc(75cqh - 77px))!important`),
     'flattened CSS must recalibrate native 75cqh last-turn min-height to keep total footprint at 75cqh'
   );
 });

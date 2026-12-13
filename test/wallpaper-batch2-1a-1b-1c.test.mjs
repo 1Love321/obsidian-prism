@@ -253,9 +253,14 @@ test('1B (#391): dock-human-errors 11 locales + dock-bridges EM + wgc-runner mis
     }
   }
   for (const loc of ['vi', 'pt-BR']) {
-    assert.deepEqual(formatDockHumanError('auth_invalid', {}, loc), formatDockHumanError('auth_invalid', {}, 'en'));
-    assert.deepEqual(formatDockHumanError('open_archive_dir_failed', {}, loc), formatDockHumanError('open_archive_dir_failed', {}, 'en'));
-    assert.deepEqual(formatDockHumanError('host_busy', {}, loc), formatDockHumanError('host_busy', {}, 'en'));
+    for (const code of ['auth_invalid', 'open_archive_dir_failed', 'host_busy']) {
+      const enH = formatDockHumanError(code, {}, 'en');
+      const h = formatDockHumanError(code, {}, loc);
+      assert.equal(h.code, code);
+      assert.equal(h.actionId, enH.actionId);
+      assert.ok(h.what && h.why && h.action, `${loc}/${code} must have 3 parts`);
+      assert.equal(CJK_RE.test(h.message), false, `${loc}/${code} leaked CJK: ${h.message}`);
+    }
   }
   // Client dock-bridges.js preserves ffmpeg_not_found & we_not_found code
   assert.equal(bridges.formatClientHumanError({ code: 'ffmpeg_not_found' }, 'en').code, 'ffmpeg_not_found');

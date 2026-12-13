@@ -353,16 +353,17 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
   sandbox.globalThis = sandbox;
 
   try {
-    const res = vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), sandbox);
+    const zhCfg = { ...cdp.DEFAULT_CONFIG, language: 'zh-CN' };
+    const res = vm.runInNewContext(cdp.buildInjectExpression(zhCfg), sandbox);
     assert.equal(res.status, 'ok');
     // Load Channel 10 Mascot, Channel 12 Home Studio, Channel 9 Settings & Phase 3B offloaded Channels 13~16 on demand
-    vm.runInNewContext(cdp.buildMascotChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildHomeStudioChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
+    vm.runInNewContext(cdp.buildMascotChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildHomeStudioChannelExpression(zhCfg), sandbox);
     vm.runInNewContext(cdp.buildSettingsChannelExpression(), sandbox);
-    vm.runInNewContext(cdp.buildTelemetryChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildEffortSliderChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildWorkbenchEnhancerChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildContextMenuChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
+    vm.runInNewContext(cdp.buildTelemetryChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildEffortSliderChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildWorkbenchEnhancerChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildContextMenuChannelExpression(zhCfg), sandbox);
     assert.equal(html.getAttribute('data-ag-cs-style'), '1');
     assert.equal(html.getAttribute('data-ag-cs-palette'), 'obsidian');
     assert.equal(html.getAttribute('data-ag-cs-home'), 'studio');
@@ -466,6 +467,7 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
       toggle() { dockOpenCalls.push({ toggled: true }); },
     };
     openDockBtn.dispatch('click');
+    await new Promise((r) => setTimeout(r, 15));
     assert.equal(dockOpenCalls.length, 1);
     assert.equal(dockOpenCalls[0]?.tab, 'appearance');
     sandbox.window.__agOpenSettings('ai');
@@ -1006,16 +1008,17 @@ test('Q&A takeover card, side-question panel, and running tasks clear Clawd masc
   sandbox.globalThis = sandbox;
 
   try {
-    const res = vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), sandbox);
+    const zhCfg = { ...cdp.DEFAULT_CONFIG, language: 'zh-CN' };
+    const res = vm.runInNewContext(cdp.buildInjectExpression(zhCfg), sandbox);
     assert.equal(res.status, 'ok');
     // Load Channel 10 Mascot, Channel 12 Home Studio, Channel 9 Settings & Phase 3B offloaded Channels 13~16 on demand
-    vm.runInNewContext(cdp.buildMascotChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildHomeStudioChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
+    vm.runInNewContext(cdp.buildMascotChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildHomeStudioChannelExpression(zhCfg), sandbox);
     vm.runInNewContext(cdp.buildSettingsChannelExpression(), sandbox);
-    vm.runInNewContext(cdp.buildTelemetryChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildEffortSliderChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildWorkbenchEnhancerChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildContextMenuChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
+    vm.runInNewContext(cdp.buildTelemetryChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildEffortSliderChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildWorkbenchEnhancerChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildContextMenuChannelExpression(zhCfg), sandbox);
 
     // 1. Q&A takeover card alone: wrapper raised by 46px with data-ag-cs-takeover="1"
     assert.equal(takeoverWrap.getAttribute('data-ag-cs-takeover'), '1');
@@ -1400,16 +1403,17 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
   docRef.defaultView = sandbox;
 
   try {
-    const res = vm.runInNewContext(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG), sandbox);
+    const zhCfg = { ...cdp.DEFAULT_CONFIG, language: 'zh-CN' };
+    const res = vm.runInNewContext(cdp.buildInjectExpression(zhCfg), sandbox);
     assert.equal(res.status, 'ok');
     // Load Channel 10 Mascot, Channel 12 Home Studio, Channel 9 Settings & Phase 3B offloaded Channels 13~16 on demand
-    vm.runInNewContext(cdp.buildMascotChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildHomeStudioChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
+    vm.runInNewContext(cdp.buildMascotChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildHomeStudioChannelExpression(zhCfg), sandbox);
     vm.runInNewContext(cdp.buildSettingsChannelExpression(), sandbox);
-    vm.runInNewContext(cdp.buildTelemetryChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildEffortSliderChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildWorkbenchEnhancerChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
-    vm.runInNewContext(cdp.buildContextMenuChannelExpression(cdp.DEFAULT_CONFIG), sandbox);
+    vm.runInNewContext(cdp.buildTelemetryChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildEffortSliderChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildWorkbenchEnhancerChannelExpression(zhCfg), sandbox);
+    vm.runInNewContext(cdp.buildContextMenuChannelExpression(zhCfg), sandbox);
 
     // 1. Dual mascot stage mounts 2 real actor canvases (Clawd & Cat, 96x84)
     const stageEl = card.querySelector('.ag-cs-crab');
@@ -2955,6 +2959,7 @@ test('Prism v1.0 regression guard: Thought Translator overlay (.ag-prism-thought
     const openedDockTabs = [];
     sandbox.window.__agPrismDock = { open(opts) { openedDockTabs.push(opts?.tab); } };
     bridgeOpenBtn.dispatch('click');
+    await new Promise((r) => setTimeout(r, 15));
     sandbox.window.__agOpenSettings('system');
     assert.deepEqual(openedDockTabs, ['appearance', 'system']);
 

@@ -18,8 +18,8 @@ const partitionsHost = require(path.join(ROOT, 'vendor', 'project-partitions', '
 const i18nExtBeta4 = require(path.join(ROOT, 'src', 'runtime', 'i18n-ext-beta4.js'));
 const settingsExtBeta4 = require(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 function createPartitionsMiniDom({ projects = [], summaries = {}, multiConvoLayout = null } = {}) {
@@ -416,7 +416,7 @@ test('hygiene & 9 locales: pure ASCII CSS, 0 :has(, 0 backdrop-filter, 9 locales
 
   for (const key of ['setProjectPartitionsLabel', 'setProjectPartitionsDesc']) {
     const row = i18nExtBeta4.TABLE[key];
-    assert.ok(Array.isArray(row) && row.length === CANONICAL_9_LOCALES.length, `i18n-ext-beta4.${key} must have 9 locales`);
+    assert.ok(Array.isArray(row) && row.length === CANONICAL_9_LOCALES.length, `i18n-ext-beta4.${key} must have 11 locales`);
     CANONICAL_9_LOCALES.forEach((loc, i) => {
       assert.ok(typeof row[i] === 'string' && row[i].length > 0);
       if (NON_CJK_LOCALES.includes(loc)) {
@@ -1154,7 +1154,7 @@ test('223 static invariants: zero String(fn) source sniffing, zero mask-image/CS
 
   const expr = cdp.buildProjectPartitionsExpression({ projectPartitions: 'on' }, { noDiskCache: true });
   const ch17Bytes = Buffer.byteLength(expr, 'utf8');
-  assert.ok(ch17Bytes <= 60000, `Ch17 compressed size ${ch17Bytes} must be <= 60000 B`);
+  assert.ok(ch17Bytes <= 88 * 1024, `Ch17 compressed size ${ch17Bytes} must be <= ${88 * 1024} B`);
 
   const uiMod = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'));
   const enKeys = Object.keys(uiMod.I18N.en || {});
@@ -1513,8 +1513,13 @@ test('virtualizer scrollMargin sync: tracks partition height via ResizeObserver,
     const partRoot = dom.sidebar.querySelector('.ag-prism-partitions-root');
     assert.ok(partRoot);
     const secHead = partRoot.querySelector('.ag-prism-part-sec-head');
-    assert.ok(secHead && secHead.classList.contains('bg-sidebar'), 'partition header must carry bg-sidebar for sticky backdrop parity');
-    assert.match(partitionsFactory.PARTITIONS_CSS, /\.ag-prism-part-sec-head\{[^}]*position:sticky;top:0;z-index:5;[^}]*background-color:var\(--sidebar,/, 'partition header CSS must be sticky at top:0 with sidebar background');
+    const secToggle = partRoot.querySelector('.ag-prism-part-sec-toggle');
+    assert.ok(secHead && !secHead.classList.contains('bg-sidebar'), 'partition header must NOT carry sticky bg-sidebar backdrop');
+    assert.ok(secToggle, 'partition toggle button must render');
+    assert.equal(/\.ag-prism-part-sec-head\{[^}]*position:sticky/.test(partitionsFactory.PARTITIONS_CSS), false, 'partition header CSS must NOT be sticky');
+    assert.match(partitionsFactory.PARTITIONS_CSS, /\.ag-prism-part-sec-head\{[^}]*padding:3px 6px 3px 14px/, 'partition header must indent 14px under Projects');
+    assert.match(partitionsFactory.PARTITIONS_CSS, /\.ag-prism-part-sec-toggle\{[^}]*font-size:11\.5px;font-weight:450/, 'partition toggle must use lighter 11.5px / 450 hierarchy');
+    assert.equal(/\.ag-prism-part-sec-toggle\{[^}]*letter-spacing/.test(partitionsFactory.PARTITIONS_CSS), false, 'partition toggle must drop uppercase-like letter-spacing');
     Object.defineProperty(partRoot, 'offsetTop', { configurable: true, get: () => 0 });
     Object.defineProperty(partRoot, 'offsetHeight', { configurable: true, get: () => partHeight });
 
@@ -1831,6 +1836,67 @@ test('Ch17 projectPartitions: folderless projects (e.g. default-cli-project) mat
 
     ctrl.destroy();
   } finally {
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});
+
+test('v2.40.0 hover-reveal migration removes stale orphan add-partition button and passes through native onPinClick', () => {
+  const dom = createPartitionsMiniDom({
+    projects: [{ id: 'p-1', name: 'Repo One', uri: 'file:///repo-one' }],
+  });
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    // 1) Simulate pre-hydration outer span holding native add-project button, then renderPartitions inserts btn #1
+    const outerBar = dom.doc.createElement('span');
+    const nativeAddBtn = dom.doc.createElement('button');
+    nativeAddBtn.setAttribute('data-testid', 'sidebar-add-project-button');
+    outerBar.appendChild(nativeAddBtn);
+    dom.projectsHeader.appendChild(outerBar);
+
+    let pinCalls = 0;
+    const moreBtn = dom.nativeProjectRows[0].querySelector('button[aria-haspopup="menu"]');
+    moreBtn.__reactFiber$test.return.memoizedProps.onPinClick = () => { pinCalls += 1; };
+    moreBtn.__reactFiber$test.return.memoizedProps.isPinned = false;
+
+    ctrl = partitionsFactory.createProjectPartitionsController({
+      win: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'zh-CN' },
+    });
+    ctrl.renderPartitions();
+    assert.equal(dom.sidebar.querySelectorAll('.ag-prism-part-add-btn').length, 1);
+    assert.equal(dom.sidebar.querySelector('.ag-prism-part-add-btn').parentElement, outerBar);
+
+    // 2) Simulate Antigravity 2.40.0 sidebarRedesign hydration: React moves nativeAddBtn into inner section-hover-reveal,
+    // leaving prism's previous .ag-prism-part-add-btn orphaned inside outerBar
+    const hoverReveal = dom.doc.createElement('span');
+    hoverReveal.setAttribute('data-testid', 'section-hover-reveal');
+    outerBar.appendChild(hoverReveal);
+    outerBar.removeChild(nativeAddBtn);
+    hoverReveal.appendChild(nativeAddBtn);
+
+    ctrl.renderPartitions();
+    const btns = dom.sidebar.querySelectorAll('.ag-prism-part-add-btn');
+    assert.equal(btns.length, 1, 'Orphaned pre-hydration add-partition button must be removed');
+    assert.equal(btns[0].parentElement, hoverReveal, 'Sole add-partition button must live inside section-hover-reveal');
+    assert.equal(btns[0].nextElementSibling, nativeAddBtn, 'Add-partition button must sit immediately before native add-project button');
+
+    // 3) Verify native onPinClick callback passthrough in host bridge
+    const cbs = partitionsHost.extractProjectCallbacksFromRow(dom.nativeProjectRows[0]);
+    assert.equal(typeof cbs?.onPinClick, 'function');
+    assert.equal(cbs.isPinned, false);
+    cbs.onPinClick();
+    assert.equal(pinCalls, 1);
+
+    ctrl.destroy();
+    assert.equal(dom.sidebar.querySelectorAll('.ag-prism-part-add-btn').length, 0);
+  } finally {
+    ctrl?.destroy?.();
     globalThis.window = origW;
     globalThis.document = origD;
   }

@@ -193,6 +193,8 @@
 .wp-path-fold-chevron{transition:transform 150ms var(--ease-dock);font-size:11px}
 .wp-path-fold[open] .wp-path-fold-chevron,.wp-steam-dir-fold[open] .wp-path-fold-chevron{transform:rotate(90deg)}
 .wp-path-fold-body{display:flex;align-items:center;gap:6px;margin-top:8px}
+.wp-path-fold-body>.prism-input{flex:1 1 0;width:auto;min-width:0}
+.wp-path-fold-body>button{flex:0 0 auto;white-space:nowrap}
 .wp-card-tags{display:flex;gap:3px;flex-shrink:0}
 .wp-gallery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .wp-card{position:relative;border-radius:11px;overflow:hidden;aspect-ratio:16 / 10;background:var(--recessed);border:1px solid var(--hairline);text-align:left;cursor:pointer;transition:transform 160ms var(--ease-dock),border-color 140ms ease}
@@ -301,14 +303,6 @@
 .ws-subparams{display:grid;grid-template-rows:1fr;opacity:1;transition:grid-template-rows 180ms var(--ease-dock),opacity 160ms ease}
 .ws-subparams[data-collapsed="1"]{grid-template-rows:0fr;opacity:0;pointer-events:none}
 .ws-subparams > .ws-subparams-inner{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:10px}
-.profile-list{display:flex;flex-direction:column;gap:8px}
-.dock-profile-item{padding:10px 12px;border-radius:11px;background:var(--mod-card-bg);border:1px solid var(--hairline);display:flex;flex-direction:column;gap:7px}
-.dock-profile-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
-.dock-profile-title{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto}
-.dock-profile-title > strong{font-size:12.5px;font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dock-profile-meta{font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.dock-profile-badges{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.dock-profile-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
 .dock-snapshot-list,.dock-module-list{display:flex;flex-direction:column;gap:8px}
 .dock-snapshot-row{padding:9px 11px;border-radius:10px;background:var(--mod-card-bg);border:1px solid var(--hairline)}
 .dock-snap-head{padding-top:6px;border-top:1px solid var(--hairline)}
@@ -329,21 +323,6 @@
 .dock-modified-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto;cursor:pointer}
 .dock-modified-key{font-family:var(--font-mono);font-size:12px;font-weight:600;color:var(--ink-primary)}
 .dock-modified-diff{font-size:11px;color:var(--ink-muted)}
-
-/* Modals */
-.dock-modal-backdrop{position:fixed;inset:0;z-index:10040;background:rgba(0,0,0,0.58);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:auto}
-.dock-modal-card,.dock-modal{width:min(368px,92vw);max-height:86vh;overflow-y:auto;padding:18px 18px 16px;border-radius:15px;background:var(--dock-solid);border:1px solid var(--hairline-strong);box-shadow:0 24px 64px rgba(0,0,0,0.56);display:flex;flex-direction:column;gap:12px}
-.dock-modal-title{margin:0;font-size:15px;font-weight:600;line-height:1.35}
-.modal-desc,.dock-modal-body{margin:0;font-size:12px;line-height:1.65;color:var(--ink-secondary)}
-.dock-modal-body,.dock-modal-stack,.dock-form{display:flex;flex-direction:column;gap:10px}
-.modal-check-row,.dock-check-row{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border-radius:10px;background:var(--mod-card-bg);border:1px solid var(--hairline);font-size:12px;line-height:1.55;cursor:pointer}
-.modal-check-row.is-danger{background:var(--danger-soft);color:var(--danger)}
-.modal-check-row input,.dock-check-row input{margin-top:3px;flex-shrink:0;accent-color:var(--ink-primary)}
-.dock-form-field{display:flex;flex-direction:column;gap:4px}
-.dock-form-label{font-size:11.5px;color:var(--ink-secondary)}
-.dock-form-hint{font-size:11px;color:var(--ink-muted);line-height:1.45}
-.dock-form-error{font-size:11.5px;color:var(--danger);line-height:1.5}
-.dock-modal-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;margin-top:4px}
 
 /* Toast & interactive Undo actions */
 .dock-toast {
@@ -382,6 +361,11 @@
 .dock-mod-card{display:flex;flex-direction:column;gap:9px;padding:11px 13px;border-radius:11px;background:var(--mod-card-bg);border:1px solid var(--hairline);transition:border-color 140ms ease,background 140ms ease}
 .dock-mod-card:hover{border-color:var(--hairline-strong)}
 .dock-mod-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-width:0}
+.module-name-row{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dock-help-tip{position:relative;width:16px;height:16px;padding:0;border-radius:50%;border:1px solid var(--hairline-strong);background:transparent;color:var(--ink-muted);font-size:10.5px;font-weight:600;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:help;flex-shrink:0;transition:color 140ms ease,border-color 140ms ease,background 140ms ease}
+.dock-help-tip:hover,.dock-help-tip:focus-visible{color:var(--ink-primary);border-color:var(--accent-edge);background:var(--group-hover);outline:0}
+.dock-help-tip::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 7px);z-index:20;width:max-content;max-width:242px;padding:8px 10px;border-radius:8px;background:var(--dock-solid);border:1px solid var(--hairline-strong);box-shadow:0 8px 22px -6px rgba(0,0,0,0.45);color:var(--ink-primary);font-size:11.5px;font-weight:400;line-height:1.45;white-space:normal;text-align:left;opacity:0;pointer-events:none;transform:translate(-52%,4px);transition:opacity 140ms ease,transform 140ms ease}
+.dock-help-tip:hover::after,.dock-help-tip:focus-visible::after{opacity:1;transform:translate(-52%,0)}
 .dock-mod-tags{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:2px}
 .dock-tag-zero{background:transparent;color:var(--ink-muted)}
 .dock-tag-gpu{background:var(--rail-active-bg);color:var(--ink-secondary)}
@@ -401,4 +385,4 @@
 .is-highlighted,.prism-shuttle-pulse{border-radius:10px;animation:prismHighlightPulse 1600ms var(--ease-dock)}
 @keyframes groupFlash{0%{border-color:var(--rail-blade)}65%{border-color:var(--hairline-strong)}100%{border-color:var(--hairline)}}
 @keyframes prismHighlightPulse{0%{box-shadow:inset 0 0 0 1px var(--rail-blade);background:var(--rail-active-bg)}65%{box-shadow:inset 0 0 0 1px var(--hairline-strong)}100%{box-shadow:none}}
-@media (prefers-reduced-motion:reduce){.prism-dock,.rail-btn,.rail-tooltip,.prism-switch,.prism-switch::after,.dock-switch,.dock-switch::after,.wp-card,.dock-group,.prism-group,.dock-card,.prism-card,.ctrl-row,.prism-row,.dock-row,.ws-subparams,.is-highlighted,.prism-metric-pill{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){.prism-dock,.rail-btn,.rail-tooltip,.prism-switch,.prism-switch::after,.dock-switch,.dock-switch::after,.wp-card,.dock-group,.prism-group,.dock-card,.prism-card,.ctrl-row,.prism-row,.dock-row,.ws-subparams,.is-highlighted,.prism-metric-pill,.dock-help-tip,.dock-help-tip::after{transition:none!important;animation:none!important}}
