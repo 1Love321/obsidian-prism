@@ -3345,3 +3345,40 @@ test('checkStorageGuardAndNotify suppresses banner when 0 archivable subagents a
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('Issue #417: scanConversationStorage spares finished subagents whose parentId belongs to an active unarchived main session', async (t) => {
+  const tmpRoot = mkTmp('prism-issue417-active-parent-');
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+  const convDir = path.join(tmpRoot, 'conversations');
+  const archiveDir = path.join(tmpRoot, 'conversations_archive');
+  fs.mkdirSync(convDir, { recursive: true });
+  fs.mkdirSync(archiveDir, { recursive: true });
+
+  const now = Date.now();
+  const activeMainId = makeGuid(801);
+  const activeMainChildSubId = makeGuid(802);
+  const settledMainId = makeGuid(803);
+  const settledMainChildSubId = makeGuid(804);
+
+  for (const [id, ageMs] of [
+    [activeMainId, 15 * 60 * 1000],          // 15m ago (active unarchived main)
+    [activeMainChildSubId, 4 * 3600 * 1000], // 4h old subagent of active main -> spared
+    [settledMainId, 6 * 3600 * 1000],        // 6h ago (settled main >= 2h)
+    [settledMainChildSubId, 4 * 3600 * 1000],// 4h old subagent of settled main -> archivable
+  ]) {
+    const db = path.join(convDir, `${id}.db`);
+    fs.writeFileSync(db, Buffer.alloc(1024, 7));
+    const dt = new Date(now - ageMs);
+    fs.utimesSync(db, dt, dt);
+  }
+
+  arch.saveCatalogIndex(archiveDir, {
+    [activeMainId]: { summary: 'Active Coding Session', status: 'CASCADE_RUN_STATUS_RUNNING', lastModifiedTime: new Date(now - 15 * 60 * 1000).toISOString() },
+    [activeMainChildSubId]: { status: 'CASCADE_RUN_STATUS_1', parentConversationId: activeMainId, lastModifiedTime: new Date(now - 4 * 3600 * 1000).toISOString() },
+    [settledMainId]: { summary: 'Settled Session', status: 'CASCADE_RUN_STATUS_1', lastModifiedTime: new Date(now - 6 * 3600 * 1000).toISOString() },
+    [settledMainChildSubId]: { status: 'CASCADE_RUN_STATUS_1', parentConversationId: settledMainId, lastModifiedTime: new Date(now - 4 * 3600 * 1000).toISOString() },
+  });
+
+  const scan = await arch.scanConversationStorageAsync({ convDir, archiveDir, subagentMaxAgeHours: 2, now });
+  assert.deepEqual(scan.archivableSubagents.map((x) => x.id), [settledMainChildSubId]);
+});
