@@ -7,7 +7,7 @@ const SCENE_PRESETS=F({
   eco:F({motionLevel:'off',targetFps:'60',homeRipple:!1,homeGlow:!1,convRipple:'off',mascot:'off',sidebarCompact:!1,smoothCaret:!1,ambientIntensity:'0'}),
 });
 const gR=(x,ck,gk)=>x?.[ck]||G[gk]||(typeof window!=='undefined'?window[gk]:null)||null;
-const gK=(x)=>gR(x,'uiKit','__agPrismDockUiKit'),gB=(x)=>gR(x,'bridges','__agPrismDockBridges'),gS=(x)=>gR(x,'store','__agPrismDockStore');
+const gK=(x)=>gR(x,'uiKit','__agPrismDockUiKit'),gB=(x)=>gR(x,'bridges','__agPrismDockBridges'),gS=(x)=>gR(x,'store','__agPrismDockStore'),gSp=(x)=>gR(x,'specimen','__agPrismDockSpecimen');
 const gW=(x)=>x?.win||(typeof window!=='undefined'?window:G),dEl=(x)=>(x?.doc||(typeof document!=='undefined'?document:null))?.documentElement;
 const DF=F({themeOverride:'auto',themeId:'classic',darkAura:'subtle',homeGlow:!0,homeRipple:!0,codeLigatures:!1,ignoreReducedMotion:!1,uiFont:'default',uiFontCustom:'',terminalFont:'default',terminalFontCustom:'',customCss:'off',...(G.__agPrismDockStore?.DEFAULT_CONFIG||null)});
 const dF=(x)=>{const s=gS(x)?.DEFAULT_CONFIG;return s?{...DF,...s}:DF;};
@@ -106,38 +106,63 @@ function render(ct,x){
       aRow,
     ]);
   }
-  const g1=grp('appearance-theme','appGrpTheme',[K.segmentRow(x,{key:'themeOverride',title:t('appThemeMode'),value:vO(cfg,'themeOverride',df),defaultValue:df.themeOverride,attrs:at('themeOverride'),options:[['auto',t('appThemeAuto')],['dark',t('appThemeDark')],['light',t('appThemeLight')]],onChange:(v)=>void sTM(x,v),onReset:()=>void sTM(x,df.themeOverride)}),zR,sTh(ths)?sel('themeId','appThemeId',tid,ths,onT):null]);
-  const cs=[],wH=wp&&rT==='dark'?t('ovWp'):'';let hid=0;
-  if(hC(tid,mf,'palette')){cs.push(sR('palette','appPalette','host obsidian:obs warm','',wH));if(vO(cfg,'palette',df)!=='host')cs.push(M(x,'div',{class:'dock-notice-soft',text:t('appPaletteHostHint'),'data-testid':'prism-palette-host-hint'}));}else hid++;
-  if(rT==='dark'){
-    if(hC(tid,mf,'darkAura'))cs.push(sR('darkAuraStyle','appDarkAuraStyle','prism neon','',wH),sR('darkAura','appDarkAura','subtle balanced:bal vivid','',wH));else hid+=2;
-  }else if(hC(tid,mf,'lightPreset'))cs.push(sR('lightPreset','appLightPreset','crystal:crys alabaster:alab'));else hid++;
+  const sp=gSp(x),kv=(r)=>sp?.renderValueRow?sp.renderValueRow(r):r;
+  const mkDrawer=(num,foldId,secId,title,sumTxt,ch,testId)=>{
+    const ks=ch.filter(Boolean);if(!ks.length)return null;
+    if(sp?.renderDrawer)return sp.renderDrawer(x,{num,foldId,sectionId:secId,title,summary:sumTxt,children:ks,testId});
+    const atD={'data-dock-fold':foldId,'data-dock-section':secId,...(testId?{'data-testid':testId}:null)};
+    return M(x,'details',{class:'prism-fold swiss-drawer',attrs:atD},[
+      M(x,'summary',{class:'prism-fold-summary'},[
+        M(x,'span',{class:'swiss-drawer-title'},[M(x,'span',{class:'swiss-idx-num',text:num}),M(x,'span',{text:`/ ${title}`})]),
+        M(x,'span',{class:'swiss-drawer-right'},[sumTxt?M(x,'span',{class:'swiss-drawer-sum',text:sumTxt}):null,M(x,'span',{class:'prism-fold-chevron',text:'\u25b8','aria-hidden':'true'})].filter(Boolean)),
+      ]),
+      M(x,'div',{class:'prism-fold-body'},ks),
+    ]);
+  };
+  const wH=wp&&rT==='dark'?t('ovWp'):'';let hid=0;
+  const palCtrl=hC(tid,mf,'palette')?sR('palette','appPalette','host obsidian:obs warm','',wH):null;
+  if(!palCtrl)hid++;
+  const palHint=palCtrl&&vO(cfg,'palette',df)!=='host'?M(x,'div',{class:'dock-notice-soft',text:t('appPaletteHostHint'),'data-testid':'prism-palette-host-hint'}):null;
+  let acRow=null;
   if(hC(tid,mf,'accentTone')){
-    const acRow=sR('accentTone','appAccentTone','follow cobalt iris amber mono','','','seg-group is-row-5');
+    acRow=sR('accentTone','appAccentTone','follow cobalt iris amber mono','','','seg-group is-row-5');
     for(const btn of Array.from(acRow?.querySelectorAll?.('.seg-btn')||[])){
       const dv=btn.getAttribute?.('data-value'),col=ACCENT_DOTS[dv];
       if(col&&btn.insertBefore){const dot=M(x,'span',{class:'accent-dot',style:{background:col},'aria-hidden':'true'});if(dot)btn.insertBefore(dot,btn.firstChild);}
     }
-    cs.push(acRow);
   }else hid++;
-  cs.push(sR('ambientIntensity','appAmbient','0:@0% 35:@35% 70:@70% 100:@100%','','','seg-group is-row-4'));
-  if(hC(tid,mf,'cornerStyle'))cs.push(sR('cornerStyle','appCornerStyle','sharp balanced:bal soft'));else hid++;
-  if(hC(tid,mf,'logoInk'))cs.push(sR('logoInk','appLogoInk','accent foreground:fg'));else hid++;
   const bubV=vO(cfg,'userBubbleStyle',df),permV=vO(cfg,'permissionIconTone',df),vaOn=bubV!=='classic'||permV!=='off';
-  const vaSub=subBox(x,M,'visualAccents',!vaOn,[sR('userBubbleStyle','appUserBubbleStyle','classic prism aura','appUserBubbleStyleDesc'),sR('permissionIconTone','appPermissionIconTone','off duotone','appPermissionIconToneDesc')]);
+  const heroSpec=sp?.renderAppearanceSpecimen?sp.renderAppearanceSpecimen(x,{resolvedTheme:rT,palette:vO(cfg,'palette',df),lightPreset:vO(cfg,'lightPreset',df),glowStyle:vO(cfg,'darkAuraStyle',df),glowStrength:vO(cfg,'darkAura',df),accentTone:vO(cfg,'accentTone',df),ambientIntensity:vO(cfg,'ambientIntensity',df),cornerStyle:vO(cfg,'cornerStyle',df),visualAccents:vaOn}):null;
+  const g1=K.section(x,{id:'appearance-theme',className:'dock-group is-spacious',title:`01 / ${t('swSecCoreApp')||t('appGrpTheme')}`,children:[
+    K.segmentRow(x,{key:'themeOverride',title:t('appThemeMode'),value:vO(cfg,'themeOverride',df),defaultValue:df.themeOverride,attrs:at('themeOverride'),options:[['auto',t('appThemeAuto')],['dark',t('appThemeDark')],['light',t('appThemeLight')]],onChange:(v)=>void sTM(x,v),onReset:()=>void sTM(x,df.themeOverride)}),
+    palCtrl,palHint,acRow,zR,sTh(ths)?sel('themeId','appThemeId',tid,ths,onT):null,
+  ].filter(Boolean)});
+  const cs=[];
+  if(rT==='dark'){
+    if(hC(tid,mf,'darkAura'))cs.push(kv(sR('darkAuraStyle','appDarkAuraStyle','prism neon','',wH)),kv(sR('darkAura','appDarkAura','subtle balanced:bal vivid','',wH)));else hid+=2;
+  }else if(hC(tid,mf,'lightPreset'))cs.push(kv(sR('lightPreset','appLightPreset','crystal:crys alabaster:alab')));else hid++;
+  cs.push(kv(sR('ambientIntensity','appAmbient','0:@0% 35:@35% 70:@70% 100:@100%','','','seg-group is-row-4')));
+  if(hC(tid,mf,'cornerStyle'))cs.push(kv(sR('cornerStyle','appCornerStyle','sharp balanced:bal soft')));else hid++;
+  if(hC(tid,mf,'logoInk'))cs.push(kv(sR('logoInk','appLogoInk','accent foreground:fg')));else hid++;
+  const vaSub=subBox(x,M,'visualAccents',!vaOn,[kv(sR('userBubbleStyle','appUserBubbleStyle','classic prism aura','appUserBubbleStyleDesc')),kv(sR('permissionIconTone','appPermissionIconTone','off duotone','appPermissionIconToneDesc'))]);
   const vaRow=K.toggleRow(x,{key:'visualAccents',fieldId:'visualAccents',title:t('modTitleVisualAccents'),desc:t('modDescVisualAccents'),checked:vaOn,reset:false,attrs:at('visualAccents'),onChange:(nx)=>{if(!nx){if(bubV!=='classic'||permV!=='off')C.va={userBubbleStyle:bubV,permissionIconTone:permV};sCol(vaSub,1);void pt(x,{userBubbleStyle:'classic',permissionIconTone:'off'});return;}const m=C.va&&(C.va.userBubbleStyle!=='classic'||C.va.permissionIconTone!=='off')?C.va:{userBubbleStyle:'prism'};sCol(vaSub,0);void pt(x,m);}});
   cs.push(vaRow,vaSub);
   if(tid!=='classic'&&hid>0)cs.unshift(M(x,'div',{class:'group-notice',text:t('appThemeHiddenNote'),'data-testid':'prism-dock-theme-cap-notice'}));
-  const g2=grp('appearance-atmosphere','appGrpAtmosphere',cs),uf=vO(cfg,'uiFont',df),cf=vO(cfg,'chatFont',df),kf=vO(cfg,'codeFont',df),tf=vO(cfg,'terminalFont',df),fO=(ls)=>[['default',o('def')],...ls,['custom',o('custom')]],sfO=fO([['system-sans',o('sysSans')],['noto-sans','Noto Sans'],['inter','Inter'],['harmony','HarmonyOS Sans']]);
+  const curAmb=vO(cfg,'ambientIntensity',df),curGlow=vO(cfg,'darkAura',df),curGlowKey=curGlow==='balanced'?'bal':curGlow;
+  const optSum=rT==='dark'?`${o(vO(cfg,'darkAuraStyle',df))} \u00b7 ${o(curGlowKey)} \u00b7 ${curAmb}%`:`${o(vO(cfg,'lightPreset',df)==='crystal'?'crys':'alab')} \u00b7 ${curAmb}%`;
+  const g2=mkDrawer('02','appearance-optics','appearance-atmosphere',t('swSecOpticsFine')||t('appGrpAtmosphere'),optSum,cs);
+  const uf=vO(cfg,'uiFont',df),cf=vO(cfg,'chatFont',df),kf=vO(cfg,'codeFont',df),tf=vO(cfg,'terminalFont',df),fO=(ls)=>[['default',o('def')],...ls,['custom',o('custom')]],sfO=fO([['system-sans',o('sysSans')],['noto-sans','Noto Sans'],['inter','Inter'],['harmony','HarmonyOS Sans']]);
   const cF=(k,ph)=>mFnt(x,K,M,df,k,vO(cfg,k,df),t('app'+k[0].toUpperCase()+k.slice(1)),ph);
-  const g3=grp('appearance-typo','appGrpTypo',[sR('uiFontSize','appUiFontSize','default:def 12px:@12px 14px:@14px 16px:@16px','','','seg-group is-row-4'),sel('chatFont','appChatFont',cf,sfO),cf==='custom'?cF('chatFontCustom','"Inter", "Noto Sans"'):null,sel('codeFont','appCodeFont',kf,fO([['jetbrains','JetBrains Mono'],['cascadia','Cascadia Code'],['sfmono','SF Mono']])),kf==='custom'?cF('codeFontCustom','"JetBrains Mono", "Fira Code"'):null]);
-  const cAct=(act,tid,lk,ok)=>{const b=M(x,'button',{type:'button',class:'btn-subtle dock-btn-sm',text:t(lk),'data-dock-action':act,'data-testid':tid});b.addEventListener('click',()=>runD(b,act,(r,fail)=>{if(r&&r.ok!==false)x.toast?.(t(ok),'ok');else fail(r);},'host_bridge_unavailable'));return b;};
+  const cAct=(act,tid0,lk,ok)=>{const b=M(x,'button',{type:'button',class:'btn-subtle dock-btn-sm',text:t(lk),'data-dock-action':act,'data-testid':tid0});b.addEventListener('click',()=>runD(b,act,(r,fail)=>{if(r&&r.ok!==false)x.toast?.(t(ok),'ok');else fail(r);},'host_bridge_unavailable'));return b;};
   const cssOn=vO(cfg,'customCss',df)==='on',caOn=cssOn||uf!=='default'||tf!=='default';
   const cssRow=K.toggleRow(x,{key:'customCss',title:t('appCustomCss'),desc:t('appCustomCssDesc'),checked:cssOn,defaultValue:'off',attrs:at('customCss'),onChange:(v)=>void pt(x,{customCss:v?'on':'off'}),onReset:()=>void pt(x,{customCss:'off'})});
   const cssActs=M(x,'div',{class:'dock-btn-row','data-prism-control':'customCssActions','data-testid':'prism-dock-customCss-actions'},[cAct('custom-css-open','prism-custom-css-open','appCustomCssOpen','appCustomCssOpened'),cAct('custom-css-create-template','prism-custom-css-template','appCustomCssTemplate','appCustomCssTemplated'),cAct('custom-css-reload','prism-custom-css-reload','appCustomCssReload','appCustomCssReloaded')]);
   const caSub=subBox(x,M,'customAssets',!caOn,[sel('uiFont','appUiFont',uf,sfO),uf==='custom'?cF('uiFontCustom','"Inter", "MiSans", "PingFang SC"'):null,sel('terminalFont','appTerminalFont',tf,fO([['jetbrains','JetBrains Mono'],['cascadia','Cascadia Code'],['sfmono','SF Mono'],['nerd-mono',o('nerdMono')]])),tf==='custom'?cF('terminalFontCustom','"JetBrainsMono Nerd Font Mono", "Cascadia Code"'):null,cssRow,cssActs]);
   const caRow=K.toggleRow(x,{key:'customAssets',fieldId:'customAssets',title:t('modTitleCustomAssets'),desc:t('modDescCustomAssets'),checked:caOn,reset:false,attrs:at('customAssets'),onChange:(nx)=>{if(!nx){if(cssOn||uf!=='default'||tf!=='default')C.ca={customCss:cssOn?'on':'off',uiFont:uf,terminalFont:tf};sCol(caSub,1);void pt(x,{customCss:'off',uiFont:'default',terminalFont:'default'});return;}const m=C.ca&&(C.ca.customCss==='on'||C.ca.uiFont!=='default'||C.ca.terminalFont!=='default')?C.ca:{customCss:'on'};sCol(caSub,0);void pt(x,m);}});
-  const gCa=grp('appearance-custom-assets','modTitleCustomAssets',[caRow,caSub]);
+  const curFs=vO(cfg,'uiFontSize',df),ligOn=!!vO(cfg,'codeLigatures',df);
+  const typoSum=`${curFs==='default'?o('def'):curFs} \u00b7 ${ligOn?t('wsOn','On'):t('wsOff','Off')}`;
+  const typePlate=sp?.renderTypeSpecimen?sp.renderTypeSpecimen(x,{uiFontSize:curFs,ligatures:ligOn}):null;
+  const g3=mkDrawer('03','appearance-type','appearance-typo',t('swSecType')||t('appGrpTypo'),typoSum,[kv(sR('uiFontSize','appUiFontSize','default:def 12px:@12px 14px:@14px 16px:@16px','','','seg-group is-row-4')),sel('chatFont','appChatFont',cf,sfO),cf==='custom'?cF('chatFontCustom','"Inter", "Noto Sans"'):null,sel('codeFont','appCodeFont',kf,fO([['jetbrains','JetBrains Mono'],['cascadia','Cascadia Code'],['sfmono','SF Mono']])),kf==='custom'?cF('codeFontCustom','"JetBrains Mono", "Fira Code"'):null,caRow,caSub,typePlate]);
   const matchPreset=(spec)=>Object.entries(spec).every(([k,v])=>vO(cfg,k,df)===v);
   const actPreset=Object.keys(SCENE_PRESETS).find((id)=>matchPreset(SCENE_PRESETS[id]))||'';
   const presetRow=M(x,'div',{class:'ctrl-row is-stacked','data-prism-control':'scenePreset','data-field-id':'scenePreset','data-testid':'prism-dock-ctrl-scenePreset'},[
@@ -145,9 +170,10 @@ function render(ct,x){
     M(x,'div',{class:'dock-btn-row',role:'group','aria-label':t('appScenePreset')},[['ultra','appPresetUltra'],['focus','appPresetFocus'],['eco','appPresetEco']].map(([pid,lk])=>M(x,'button',{type:'button',class:'dock-btn dock-btn-sm'+(actPreset===pid?' dock-btn-primary is-active':''),text:t(lk),'aria-pressed':actPreset===pid?'true':'false','data-dock-action':'scene-preset','data-scene-preset':pid,'data-testid':`prism-dock-preset-${pid}`,on:{click:()=>void pt(x,{...SCENE_PRESETS[pid]})}}))),
   ]);
   const bsRow=K.toggleRow(x,{key:'batterySaver',title:t('appBatterySaver'),desc:t('appBatterySaverDesc'),checked:vO(cfg,'batterySaver',df)==='on',defaultValue:'off',attrs:at('batterySaver'),onChange:(v)=>void pt(x,{batterySaver:v?'on':'off'}),onReset:()=>void pt(x,{batterySaver:'off'})});
-  const g4=grp('appearance-motion','appGrpMotion',[presetRow,sR('homeLayout','appHomeLayout','studio classic off'),wR('homeGlow','appHomeGlow',mOv(1)),wR('homeRipple','appHomeRipple',mOv(1)),sR('convRipple','appConvRipple','off subtle medium:med full','',mOv(0)),sR('motionLevel','appMotionLevel','off subtle standard:std ultra'),sR('performanceMode','appPerfMode','balanced:bal performance:perf quality:qual'),sR('targetFps','appTargetFps','60:@60 120:@120 180:@180 native','',pf&&vO(cfg,'targetFps',df)!=='60'?t('ovPerfFps'):''),bsRow]);
-  const adv=M(x,'details',{class:'prism-fold','data-dock-section':'appearance-advanced','data-testid':'prism-dock-appearance-advanced'},[M(x,'summary',{class:'prism-fold-summary'},[M(x,'span',{text:t('appAdvTitle')}),M(x,'span',{class:'prism-fold-chevron',text:'\u25b8','aria-hidden':'true'})]),M(x,'div',{class:'prism-fold-body'},[wR('codeLigatures','appCodeLigatures'),wR('ignoreReducedMotion','appIgnoreReducedMotion',mo?t('ovMotion'):'')])]);
-  for(const n of[gAstra,g1,g2,g3,gCa,g4,adv])if(n)ct.appendChild(n);
+  const curPerf=vO(cfg,'performanceMode',df),curFps=vO(cfg,'targetFps',df);
+  const advSum=`${o(curPerf==='balanced'?'bal':(curPerf==='performance'?'perf':'qual'))} \u00b7 ${curFps==='native'?o('native'):curFps+'Hz'}`;
+  const adv=mkDrawer('04','appearance-advanced','appearance-advanced',t('appGrpMotion'),advSum,[presetRow,kv(sR('homeLayout','appHomeLayout','studio classic off')),wR('homeGlow','appHomeGlow',mOv(1)),wR('homeRipple','appHomeRipple',mOv(1)),kv(sR('convRipple','appConvRipple','off subtle medium:med full','',mOv(0))),kv(sR('motionLevel','appMotionLevel','off subtle standard:std ultra')),kv(sR('performanceMode','appPerfMode','balanced:bal performance:perf quality:qual')),kv(sR('targetFps','appTargetFps','60:@60 120:@120 180:@180 native','',pf&&curFps!=='60'?t('ovPerfFps'):'')),bsRow,wR('codeLigatures','appCodeLigatures'),wR('ignoreReducedMotion','appIgnoreReducedMotion',mo?t('ovMotion'):'')], 'prism-dock-appearance-advanced');
+  for(const n of[gAstra,heroSpec,g1,g2,g3,adv])if(n)ct.appendChild(n);
 }
 const SIDS=['appearance-theme','appearance-atmosphere','appearance-typo','appearance-custom-assets','appearance-motion','appearance-advanced','appearance-astra-synergy'];
 const SRCH='astraSynergy|6|appAstraTitle|ad astra external theme synergy host palette;themeOverride|0|appThemeMode|dark light auto;hostZoom|0|appZoom|zoom scale;themeId|0|appThemeId|pack;palette|1|appPalette|obsidian warm host;darkAuraStyle|1|appDarkAuraStyle|glow prism neon;darkAura|1|appDarkAura|glow;lightPreset|1|appLightPreset|crystal alabaster;accentTone|1|appAccentTone|cobalt iris amber mono;ambientIntensity|1|appAmbient|glow;cornerStyle|1|appCornerStyle|radius;logoInk|1|appLogoInk|accent;visualAccents|1|modTitleVisualAccents|visual accents bubble permission;userBubbleStyle|1|appUserBubbleStyle|bubble prism aura;permissionIconTone|1|appPermissionIconTone|permission icon duotone;uiFontSize|2|appUiFontSize|font size 12px 14px 16px;chatFont|2|appChatFont|font;chatFontCustom|2|appChatFontCustom|font custom;codeFont|2|appCodeFont|font mono;codeFontCustom|2|appCodeFontCustom|font custom;customAssets|3|modTitleCustomAssets|custom assets fonts css stylesheet;uiFont|3|appUiFont|ui font global sans;uiFontCustom|3|appUiFontCustom|ui font custom;terminalFont|3|appTerminalFont|terminal xterm font mono;terminalFontCustom|3|appTerminalFontCustom|terminal xterm font custom;customCss|3|appCustomCss|custom css stylesheet override;scenePreset|4|appScenePreset|scene preset ultra focus eco performance power;homeLayout|4|appHomeLayout|studio classic;homeGlow|4|appHomeGlow|glow;homeRipple|4|appHomeRipple|ripple;convRipple|4|appConvRipple|ripple;motionLevel|4|appMotionLevel|animation;performanceMode|4|appPerfMode|balanced quality;targetFps|4|appTargetFps|fps 60 120 180;batterySaver|4|appBatterySaver|battery power unplugged ac eco performance saver;codeLigatures|5|appCodeLigatures|font;ignoreReducedMotion|5|appIgnoreReducedMotion|motion'.split(';');

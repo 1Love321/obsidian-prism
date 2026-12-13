@@ -143,6 +143,7 @@ function apStrip(c,st,d,eff){
   if(sw){if('checked'in sw)sw.checked=d.en;sw.setAttribute?.('aria-checked',d.en?'true':'false');sw.classList?.toggle?.('is-on',d.en);}
   if(rb){rb.hidden=!d.en;rb.classList?.toggle?.('is-modified',d.en);}
   const ne=qs(st,'.wp-strip-name');if(ne){ne.textContent=d.nm;ne.setAttribute?.('title',d.nm);}
+  const vd0=qs(st,'[data-role="vf-signal-dot"]');if(vd0)vd0.classList?.toggle?.('is-off',!d.en);
   const lb=qs(st,tdS('light-badge'));if(lb){const showL=Boolean(d.en&&isHostLight(c));lb.hidden=!showL;lb.textContent=tx(c,'wpLightModeBadge');}
   const tm=qs(st,'.wp-thumb-mini');if(!tm)return;
   tm.setAttribute?.('data-wp-preview-key',d.key||'');
@@ -299,16 +300,17 @@ function render(box,c){
   };
   ui.subBarHost=dv(c,'wp-subtabs-host',[buildSubTabs(c,kit,sn.isScene)],'subtabs');
   const lightBadge=mk(c,'span',{class:'micro-badge',text:tx(c,'wpLightModeBadge'),hidden:!(d.en&&hostL),...td('light-badge')});
+  const sp=c?.specimen||gw('__agPrismDockSpecimen');
+  const mTog=kit.toggleRow(c,{key:'wp.enabled',title:tx(c,'wpMasterEnable'),checked:d.en,defaultValue:false,slotKey:eff,testId:'prism-wp-master-enabled',onChange:sv,onReset:sv});
+  const vfStrip=sp?.renderWallpaperViewfinder
+    ?sp.renderWallpaperViewfinder(c,{slotKey:eff,enabled:d.en,lightBadge,masterToggle:mTog})
+    :dv(c,'wp-current-strip',[dv(c,'wp-thumb-mini',null,{'aria-hidden':'true'}),dv(c,'wp-strip-meta',[dv(c,'wp-strip-top',[dv(c,'wp-strip-titles wp-strip-info',[mk(c,'span',{class:'wp-strip-name'})]),lightBadge])])],{...td('current-strip'),'data-slot':eff});
   const stEl=ui.stickyEl=kit.section(c,{
     id:'wp-sticky',className:'dock-group is-subdominant wp-sticky-card',attrs:td('sticky'),
-    children:[
-      kit.toggleRow(c,{key:'wp.enabled',title:tx(c,'wpMasterEnable'),checked:d.en,defaultValue:false,slotKey:eff,testId:'prism-wp-master-enabled',onChange:sv,onReset:sv}),
-      dv(c,'wp-current-strip',[dv(c,'wp-thumb-mini',null,{'aria-hidden':'true'}),dv(c,'wp-strip-meta',[dv(c,'wp-strip-top',[dv(c,'wp-strip-titles wp-strip-info',[mk(c,'span',{class:'wp-strip-name'})]),lightBadge])])],{...td('current-strip'),'data-slot':eff}),
-      ui.subBarHost,
-    ],
+    children:sp?.renderWallpaperViewfinder?[vfStrip,ui.subBarHost]:[mTog,vfStrip,ui.subBarHost],
   });
   apStrip(c,stEl,d,eff);
-  if(stEl?.style)Object.assign(stEl.style,{position:'sticky',top:'0',zIndex:'6'});
+  if(stEl?.style)Object.assign(stEl.style,{position:'relative',zIndex:'6'});
   box.appendChild(stEl);
   if(rmP){
     let rmCard=null;

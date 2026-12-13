@@ -8,7 +8,7 @@ const META='telemetryModule|wsTelModule|0||telemetry status bottom;telemetryQuot
 const KSUB=Object.fromEntries(META.map(([k,,st])=>[k,st])),STK={telemetry:'wsSubTelemetry',models:'wsSubModels',sidebar:'wsSubSidebar'};
 const WSR={rowClass:'prism-row',labelWrapClass:'prism-row-meta',labelLineClass:'prism-row-title-line',labelClass:'prism-row-title',ctrlClass:'prism-row-ctrl'};
 const gC=(c)=>brO(c)?.gCfg?brO(c).gCfg(c):/* CH20_ELIDE_START */(c?.state?.config||c?.state?.cfg||{})/* CH20_ELIDE_END */;
-const brO=(c)=>c?.bridges||(typeof globalThis!=='undefined'?globalThis.__agPrismDockBridges:null)||null,kO=(c)=>c?.uiKit||(typeof globalThis!=='undefined'?globalThis.__agPrismDockUiKit:null)||/* CH20_ELIDE_START */(typeof window!=='undefined'?window.__agPrismDockUiKit:null)/* CH20_ELIDE_END */||null;
+const brO=(c)=>c?.bridges||(typeof globalThis!=='undefined'?globalThis.__agPrismDockBridges:null)||null,kO=(c)=>c?.uiKit||(typeof globalThis!=='undefined'?globalThis.__agPrismDockUiKit:null)||/* CH20_ELIDE_START */(typeof window!=='undefined'?window.__agPrismDockUiKit:null)/* CH20_ELIDE_END */||null,spO=(c)=>c?.specimen||(typeof globalThis!=='undefined'?globalThis.__agPrismDockSpecimen:null)||null;
 const tr=(c,k,v)=>brO(c)?.tx?brO(c).tx(c,k,v):/* CH20_ELIDE_START */(Fn(c?.t)?c.t(k,v):k)/* CH20_ELIDE_END */;
 const sE=(c,e)=>Fn(c?.showHumanError)?c.showHumanError(e):(brO(c)?.showHumanError?brO(c).showHumanError(e,{ctx:c}):/* CH20_ELIDE_START */c?.toast?.(tr(c,'er.gen.w'),'error')/* CH20_ELIDE_END */);
 const at=(el,k,v)=>{v==null?el.removeAttribute?.(k):el.setAttribute?.(k,v);};
@@ -44,7 +44,10 @@ function renderWorkspace(ct,c){
   const kit=kO(c);if(!ct||!kit)return;kit.clr(ct);
   const M=(t,o,ch)=>kit.mk(c,t,o,ch),cfg=gC(c),rt=M('div',{class:'prism-tab-body','data-prism-tab':'workspace'}),gen=(ct.__prismWsGen=(ct.__prismWsGen||0)+1);
   let curSub=iSub(c);lSub=curSub;const ps={};
-  const apSub=(s)=>{curSub=SUBS.includes(s)?s:'telemetry';lSub=curSub;c?.onSubtabChange?.(curSub);for(const id of SUBS){const p=ps[id];if(!p)continue;const on=id===curSub;p.hidden=!on;at(p,'hidden',on?null:'');at(p,'aria-hidden',on?null:'true');if(p.style)p.style.display=on?'':'none';}};
+  const spWs=spO(c);
+  const wsSt=spWs?.renderSwissStatusHeader?spWs.renderSwissStatusHeader(c,{text:`${tr(c,'swStatWsReady','Workspace')} \u00b7 ${tr(c,STK[curSub])}`,meta:'3',active:true,testId:'prism-ws-status-bar'}):null;
+  if(wsSt)rt.appendChild(wsSt);
+  const apSub=(s)=>{curSub=SUBS.includes(s)?s:'telemetry';lSub=curSub;c?.onSubtabChange?.(curSub);wsSt?.updateStatus?.({text:`${tr(c,'swStatWsReady','Workspace')} \u00b7 ${tr(c,STK[curSub])}`});for(const id of SUBS){const p=ps[id];if(!p)continue;const on=id===curSub;p.hidden=!on;at(p,'hidden',on?null:'');at(p,'aria-hidden',on?null:'true');if(p.style)p.style.display=on?'':'none';}};
   if(Fn(kit.createSubTabs))rt.appendChild(kit.createSubTabs(c,SUBS.map((id)=>({id,label:tr(c,STK[id]),testId:`prism-ws-subtab-${id}`})),curSub,apSub));
   const card=(gp,sc,tk,rs,ft,bt)=>{const h=M('h3',{class:'prism-card-title',text:tr(c,tk)});return M('section',{class:'prism-card'+(ft?' prism-card-featured':''),'data-prism-group':gp,'data-dock-section':sc},[bt||sc==='context-guard'?M('div',{class:'module-name-row'},[h,M('span',{class:'micro-badge is-warn',text:'Beta'})]):h,...rs.filter(Boolean)]);};
   const pnl=(id,ks)=>ps[id]=M('div',{class:'ws-subtab-panel','data-ws-subtab':id},ks);

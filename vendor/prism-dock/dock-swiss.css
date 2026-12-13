@@ -1,9 +1,322 @@
 /* Obsidian Prism Dock - v2 Swiss Optical & Wayfinding Cascade Layer
  * Pure ASCII, zero parent-selector pseudo-class, zero universal selector, UTF-8 no BOM, LF only.
- * Loaded after dock-components.css in Ch20 Shadow DOM to override controls
- * cleanly without expanding dock-components.css past the 40 KB ratchet.
+ * Loaded after dock-components.css in Ch20 Shadow DOM.
  */
 
 :host {
   --dock-swiss-layer: 1;
+  --font-sans: "Google Sans Flex", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Google Sans Code", "Cascadia Code", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+  font-feature-settings: "chws" 1;
+  text-spacing-trim: normal;
+  text-autospace: normal;
+  font-synthesis: none;
+  line-break: strict;
+  --swiss-shell: var(--ag-prism-bg-canvas, #0c0d10);
+  --swiss-canvas: #15161b;
+  --swiss-stage: #22242d;
+  --swiss-stage-inner: #2e313d;
+  --swiss-stage-bar: #16181f;
+  --swiss-notice: #1c1e26;
+  --swiss-seam: rgba(255, 255, 255, 0.082);
+  --swiss-baseline: rgba(255, 255, 255, 0.14);
+  --swiss-tick: rgba(255, 255, 255, 0.28);
+  --swiss-tick-major: rgba(255, 255, 255, 0.50);
+  --swiss-cursor: #f2f4f8;
+  --swiss-qpill: rgba(255, 255, 255, 0.088);
+  --swiss-qpill-hover: rgba(255, 255, 255, 0.044);
+  --swiss-signal-off: #747b8c;
+  --rail-bg: var(--swiss-shell);
+  --dock-bg: var(--swiss-canvas);
+  --dock-solid: var(--swiss-canvas);
+  --ink-primary: #f2f4f7;
+  --ink-secondary: #d3d8e2;
+  --ink-muted: #b8becb;
+  --hairline: var(--swiss-seam);
+  --hairline-strong: var(--swiss-baseline);
+  --switch-track: #262832;
+  --switch-track-on: #414554;
+  --switch-thumb: #82899a;
+  --switch-thumb-on: #f2f4f7;
+  --prism-top-sheen: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(166, 208, 255, 0.46) 18%, rgba(214, 184, 255, 0.50) 42%, rgba(255, 224, 186, 0.46) 66%, rgba(156, 232, 214, 0.42) 84%, rgba(255, 255, 255, 0) 100%);
+  --sheen-opacity: 0.95;
+}
+
+/* Host / Ad Astra palette inherits live L1 tokens */
+:host(:not([data-theme="light"])[data-dark-tone="host"]) {
+  --swiss-shell: var(--ag-prism-bg-canvas, #0c0d10);
+  --swiss-canvas: var(--ag-prism-bg-popover, var(--ag-prism-bg-card, #15161b));
+  --rail-bg: var(--swiss-shell);
+  --dock-bg: var(--swiss-canvas);
+  --dock-solid: var(--swiss-canvas);
+}
+
+/* Warm charcoal dark palette */
+:host(:not([data-theme="light"])[data-dark-tone="warm"]) {
+  --swiss-shell: #13100e;
+  --swiss-canvas: #1c1815;
+  --swiss-stage: #28231f;
+  --swiss-stage-inner: #342d27;
+  --swiss-stage-bar: #1a1613;
+  --swiss-notice: #231e1a;
+  --swiss-seam: rgba(244, 232, 214, 0.088);
+  --swiss-baseline: rgba(244, 232, 214, 0.16);
+  --swiss-cursor: #f5efe6;
+  --swiss-qpill: rgba(244, 232, 214, 0.095);
+  --swiss-qpill-hover: rgba(244, 232, 214, 0.045);
+  --rail-bg: var(--swiss-shell);
+  --dock-bg: var(--swiss-canvas);
+  --dock-solid: var(--swiss-canvas);
+  --ink-primary: #f5efe6;
+  --ink-secondary: #ddd4c7;
+  --ink-muted: #c0b4a5;
+  --prism-top-sheen: linear-gradient(90deg, rgba(244, 232, 214, 0) 0%, rgba(224, 138, 88, 0.56) 24%, rgba(234, 179, 77, 0.56) 52%, rgba(217, 119, 87, 0.50) 78%, rgba(244, 232, 214, 0) 100%);
+}
+
+/* Light polarity: Braun Warm Porcelain & ceramic print paper */
+:host([data-theme="light"]) {
+  --swiss-shell: #ebe7de;
+  --swiss-canvas: #f4f1ea;
+  --swiss-stage: #e4dfd3;
+  --swiss-stage-inner: #fbf9f4;
+  --swiss-stage-bar: #eee9df;
+  --swiss-notice: #ece8de;
+  --swiss-seam: rgba(24, 24, 22, 0.11);
+  --swiss-baseline: rgba(24, 24, 22, 0.20);
+  --swiss-tick: rgba(24, 24, 22, 0.28);
+  --swiss-tick-major: rgba(24, 24, 22, 0.50);
+  --swiss-cursor: #181816;
+  --swiss-qpill: rgba(24, 24, 22, 0.082);
+  --swiss-qpill-hover: rgba(24, 24, 22, 0.042);
+  --swiss-signal-off: #8a8478;
+  --rail-bg: var(--swiss-shell);
+  --dock-bg: var(--swiss-canvas);
+  --dock-solid: var(--swiss-canvas);
+  --group-bg: transparent;
+  --group-hover: var(--swiss-qpill-hover);
+  --recessed: var(--swiss-notice);
+  --recessed-focus: #e4dfd3;
+  --mod-card-bg: var(--swiss-notice);
+  --ink-primary: #181816;
+  --ink-secondary: #302e29;
+  --ink-muted: #4e4a42;
+  --hairline: var(--swiss-seam);
+  --hairline-strong: var(--swiss-baseline);
+  --switch-track: #c9c4b8;
+  --switch-track-on: #181816;
+  --switch-thumb: #fbf9f4;
+  --switch-thumb-on: #f4f1ea;
+  --ok: #15803d;
+  --ok-soft: rgba(21, 128, 61, 0.11);
+  --warn: #8c5106;
+  --warn-soft: rgba(140, 81, 6, 0.11);
+  --rail-blade: #181816;
+  --prism-top-sheen: linear-gradient(90deg, rgba(24, 24, 22, 0) 0%, rgba(102, 166, 236, 0.58) 18%, rgba(164, 126, 228, 0.54) 44%, rgba(224, 162, 98, 0.56) 68%, rgba(92, 188, 160, 0.50) 86%, rgba(24, 24, 22, 0) 100%);
+  --sheen-opacity: 0.95;
+}
+
+.prism-dock[data-active-tab="wallpaper"],
+:host([data-theme="light"]) .prism-dock[data-active-tab="wallpaper"] {
+  --dock-bg: var(--swiss-canvas);
+  --dock-solid: var(--swiss-canvas);
+  --group-bg: transparent;
+}
+
+/* Architectural L-Shell Frame (Top Header + Search + 48px Rail) */
+.prism-dock { background: var(--swiss-canvas); border-top-left-radius: 10px; }
+.prism-dock::before { right: 0; height: 1.5px; z-index: 20; }
+.dock-head { background: var(--swiss-shell); grid-template-rows: 34px 30px; gap: 6px; padding: 10px 16px 9px 20px; border-bottom: 1px solid var(--swiss-seam); }
+.dock-title { font-size: 18px; font-weight: 600; letter-spacing: 0.015em; line-height: 1.25; }
+.head-btn { width: 26px; height: 26px; border-radius: 4px; color: var(--ink-muted); }
+.head-btn:hover { background: var(--swiss-qpill-hover); color: var(--ink-primary); }
+.head-btn.is-active { background: transparent; box-shadow: none; color: var(--ink-primary); }
+.dock-search-wrap { height: 28px; padding: 0 2px 3px; border-radius: 0; background: transparent; border: 0; border-bottom: 1px solid var(--swiss-seam); box-shadow: none; }
+.dock-search-wrap:focus-within { background: transparent; border-bottom-color: var(--swiss-baseline); box-shadow: none; }
+.dock-search-input { font-size: 12.5px; }
+.dock-search-input:focus-visible { outline: 1.5px solid var(--swiss-cursor); outline-offset: 2px; border-radius: 2px; }
+.dock-search-input::placeholder { color: var(--ink-muted); opacity: 1; }
+.modified-pill { height: 20px; padding: 0 4px; border-radius: 3px; background: transparent; border: 0; color: var(--ink-muted); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+.modified-pill:hover, .modified-pill.is-active { background: var(--swiss-qpill); color: var(--ink-primary); }
+
+/* Right 48px icon rail: 0 boxes, outer-edge razor needle */
+.dock-rail { background: var(--swiss-shell); border-left: 1px solid var(--swiss-seam); padding: 12px 0 10px; }
+.rail-top-group { gap: 4px; }
+.rail-btn { width: 48px; height: 44px; border-radius: 0; background: transparent; color: var(--ink-muted); }
+.rail-btn:hover { background: transparent; color: var(--ink-primary); }
+.rail-btn.is-active, :host([data-theme="light"]) .rail-btn.is-active { background: transparent; box-shadow: none; color: var(--ink-primary); }
+.rail-btn.is-active::before { left: auto; right: 0; top: 50%; bottom: auto; width: 2.5px; height: 22px; transform: translateY(-50%); border-radius: 0; background: var(--swiss-cursor); }
+.rail-btn.is-add-btn { width: 48px; height: 40px; border-radius: 0; }
+.rail-btn.is-add-btn:hover { background: transparent; }
+
+/* Continuous Matte Canvas & Unboxed Swiss Wayfinding Grid */
+.dock-main { padding: 0 0 28px; gap: 0; background: var(--swiss-canvas); }
+.dock-tab-panel, .prism-tab-body, .wp-subtab-body, .ws-subtab-panel { display: flex; flex-direction: column; gap: 0; }
+.dock-group, .prism-group, .dock-card, .prism-card { background: transparent; border: 0; border-bottom: 1px solid var(--swiss-seam); border-radius: 0; padding: 16px 20px 18px; gap: 15px; box-shadow: none; }
+.dock-group.is-spacious { padding: 18px 20px 22px; gap: 18px; }
+.dock-group.prism-card-featured[data-dock-section="appearance-astra-synergy"] { margin: 14px 20px 2px; padding: 12px 14px; border: 1px solid var(--swiss-seam); border-radius: 5px; background: var(--swiss-notice); gap: 10px; }
+.group-head, .dock-card-head { min-height: 18px; }
+.group-title, .dock-card-title, .prism-card-title { margin: 0; font-size: 11px; font-weight: 500; letter-spacing: 0.09em; line-height: 1.35; color: var(--ink-muted); font-variant-numeric: tabular-nums; text-transform: none; }
+.swiss-idx-num { font-family: var(--font-mono); color: var(--ink-secondary); margin-right: 5px; }
+.ctrl-row.is-stacked, .prism-row.is-stacked, .dock-row.is-stacked, .prism-slider-row { gap: 8px; }
+.ctrl-label, .prism-row-label, .prism-row-title, .dock-row-label, .dock-row-title { font-size: 13px; font-weight: 500; line-height: 1.42; color: var(--ink-primary); }
+.ctrl-desc, .prism-row-desc, .dock-muted { font-size: 11.5px; line-height: 1.65; color: var(--ink-muted); }
+
+/* Exclusive Top Sub-Tab Underline Cursor (Max 1 per screen) */
+.dock-subtabs { display: flex; align-items: stretch; gap: 0; padding: 0 20px; margin: 0; border: 0; border-bottom: 1px solid var(--swiss-seam); border-radius: 0; background: transparent; }
+.dock-subtab-btn { position: relative; flex: 1 1 0; height: auto; padding: 10px 6px 11px; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-muted); font-size: 12.5px; font-weight: 400; line-height: 1.3; }
+.dock-subtab-btn:hover { background: transparent; color: var(--ink-primary); }
+.dock-subtab-btn.is-active, :host([data-theme="light"]) .dock-subtab-btn.is-active { background: transparent; box-shadow: none; color: var(--ink-primary); font-weight: 500; }
+.dock-subtab-btn.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--swiss-cursor); }
+
+/* Quiet Pill Segmented Controls (0 Border, 0 Dark Trough, 0 Form Line) */
+.seg-group, .prism-seg, .dock-segment { background: transparent; border: 0; border-radius: 0; padding: 0; gap: 3px; }
+.seg-btn, .prism-seg-btn, .dock-seg-btn { height: 30px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; box-shadow: none; color: var(--ink-muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; transition: background-color 180ms var(--ease-dock), color 160ms var(--ease-dock); }
+.seg-btn:hover, .prism-seg-btn:hover, .dock-seg-btn:hover { background: var(--swiss-qpill-hover); color: var(--ink-primary); }
+.seg-btn.is-active, .prism-seg-btn.is-active, .prism-seg-btn[data-active="1"], .prism-seg-btn[aria-pressed="true"], .dock-seg-btn.is-active { background: var(--swiss-qpill); color: var(--ink-primary); font-weight: 500; box-shadow: none; }
+.seg-group.is-row-5 .seg-btn { height: 28px; padding: 0 4px; font-size: 12px; gap: 5px; }
+.accent-dot { width: 7px; height: 7px; border: 0; }
+
+/* Single-Line Secondary Control: Left Label --- Right Frameless Value */
+.ctrl-row.is-stacked.swiss-kv-row, .prism-row.is-stacked.swiss-kv-row, .dock-row.is-stacked.swiss-kv-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 4px 8px; margin: 0 -8px; border-radius: 5px; cursor: pointer; transition: background-color 150ms var(--ease-dock); }
+.ctrl-row.swiss-kv-row:hover, .prism-row.swiss-kv-row:hover, .dock-row.swiss-kv-row:hover { background: var(--swiss-qpill-hover); }
+.swiss-kv-row > .ctrl-label-wrap, .swiss-kv-row > .prism-row-info, .swiss-kv-row > .dock-row-info { flex: 1 1 auto; min-width: 0; }
+.swiss-kv-row .ctrl-label, .swiss-kv-row .prism-row-label, .swiss-kv-row .dock-row-label { font-weight: 400; color: var(--ink-secondary); }
+.ctrl-row.is-stacked.swiss-kv-row .seg-group, .prism-row.is-stacked.swiss-kv-row .prism-seg, .dock-row.is-stacked.swiss-kv-row .dock-segment, .ctrl-row.swiss-kv-row .seg-group, .prism-row.swiss-kv-row .prism-seg, .dock-row.swiss-kv-row .dock-segment, .swiss-kv-row > .prism-row-ctrl, .swiss-kv-row > .ctrl-action { width: auto; flex: 0 0 auto; margin-left: auto; display: inline-flex; align-items: center; justify-content: flex-end; }
+.swiss-kv-row .seg-btn:not(.is-active), .swiss-kv-row .prism-seg-btn:not(.is-active), .swiss-kv-row .dock-seg-btn:not(.is-active) { display: none; }
+.ctrl-row.swiss-kv-row .seg-btn.is-active, .prism-row.swiss-kv-row .prism-seg-btn.is-active, .dock-row.swiss-kv-row .dock-seg-btn.is-active, .swiss-kv-row .seg-btn.is-active, .swiss-kv-row .prism-seg-btn.is-active, .swiss-kv-row .dock-seg-btn.is-active { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; width: auto; flex: 0 0 auto; height: 26px; min-height: 26px; padding: 0 2px; background: transparent; color: var(--ink-primary); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.swiss-kv-row .seg-btn.is-active::after, .swiss-kv-row .prism-seg-btn.is-active::after, .swiss-kv-row .dock-seg-btn.is-active::after { content: "\25be"; font-size: 10px; color: var(--ink-muted); }
+
+/* Collapsible Swiss Drawers & Frameless Zoom Stepper */
+.prism-fold.swiss-drawer { background: transparent; border: 0; border-bottom: 1px solid var(--swiss-seam); border-radius: 0; padding: 0; }
+.prism-fold.swiss-drawer > .prism-fold-summary { padding: 15px 20px; font-size: 12px; font-weight: 500; color: var(--ink-secondary); transition: background-color 150ms var(--ease-dock); }
+.prism-fold.swiss-drawer > .prism-fold-summary:hover { background: var(--swiss-qpill-hover); }
+.swiss-drawer-title { display: inline-flex; align-items: center; gap: 5px; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.swiss-drawer-right { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 400; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 58%; }
+.prism-fold.swiss-drawer > .prism-fold-body { margin-top: 0; padding: 2px 20px 18px; border-top: 0; gap: 8px; }
+.dock-zoom-bar { background: transparent; border: 0; padding: 0; gap: 2px; }
+.dock-zoom-btn { min-width: 26px; height: 26px; border-radius: 5px; color: var(--ink-muted); }
+.dock-zoom-btn:hover { background: var(--swiss-qpill); color: var(--ink-primary); }
+.dock-zoom-val { background: transparent; box-shadow: none; color: var(--ink-primary); min-width: 46px; }
+
+/* 1px Matte Micro-Frame Executable Action Buttons & Braun Switch */
+.btn-subtle, .dock-btn, .btn-primary, .dock-btn-primary, .prism-btn-accent, .prism-btn-ghost { height: 26px; padding: 0 10px; border-radius: 3px; background: transparent; border: 1px solid var(--swiss-baseline); color: var(--ink-primary); font-size: 11.5px; font-weight: 500; box-shadow: none; }
+.btn-primary, .dock-btn-primary, .prism-btn-accent { background: var(--swiss-qpill); }
+.btn-subtle:hover, .dock-btn:hover, .btn-primary:hover, .dock-btn-primary:hover, .prism-btn-accent:hover, .prism-btn-ghost:hover { border-color: var(--swiss-cursor); background: var(--swiss-qpill-hover); }
+.btn-danger-quiet, .dock-btn-danger, .prism-btn-danger, .prism-btn-danger-ghost { height: 26px; padding: 0 10px; border-radius: 3px; font-size: 11.5px; }
+.prism-switch, .dock-switch { width: 34px; height: 18px; background: var(--switch-track); box-shadow: inset 0 0 0 1px var(--swiss-seam); }
+.prism-switch::after, .dock-switch::after { top: 2px; left: 2px; width: 12px; height: 12px; background: var(--switch-thumb); box-shadow: none; }
+.prism-switch[aria-checked="true"], .prism-switch.is-on, .dock-switch[aria-checked="true"], .dock-switch.is-on { background: var(--switch-track-on); box-shadow: none; }
+.prism-switch[aria-checked="true"]::after, .prism-switch.is-on::after, .dock-switch[aria-checked="true"]::after, .dock-switch.is-on::after { transform: translate3d(16px, 0, 0); background: var(--switch-thumb-on); }
+
+/* Braun / Dialkit Slider: Quiet at Rest, Vertical Ticks on Hover */
+.swiss-dial-wrap { position: relative; height: 22px; width: 100%; display: flex; align-items: center; }
+.swiss-dial-axis { position: relative; width: 100%; height: 10px; display: flex; align-items: center; pointer-events: none; }
+.swiss-dial-axis::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--swiss-baseline); transform: translateY(-50%); }
+.swiss-dial-fill { position: absolute; left: 0; top: 50%; height: 1.5px; background: var(--swiss-cursor); transform: translateY(-50%); width: var(--dial-pct, 50%); z-index: 2; }
+.swiss-dial-ticks { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; opacity: 0; pointer-events: none; z-index: 1; transition: opacity 180ms var(--ease-dock); }
+.prism-slider-row:hover .swiss-dial-ticks, .prism-slider-row:focus-within .swiss-dial-ticks, .prism-slider-row.is-hover-demo .swiss-dial-ticks, .swiss-dial-wrap.is-dragging .swiss-dial-ticks { opacity: 1; }
+.swiss-dial-tick { width: 1px; height: 5px; background: var(--swiss-tick); }
+.swiss-dial-tick.is-major { height: 9px; background: var(--swiss-tick-major); }
+.swiss-dial-needle { position: absolute; top: 50%; left: var(--dial-pct, 50%); width: 2.5px; height: 14px; border-radius: 1px; background: var(--swiss-cursor); transform: translate(-50%, -50%); pointer-events: none; z-index: 3; transition: height 150ms var(--ease-dock); }
+.prism-slider-row:hover .swiss-dial-needle, .prism-slider-row:focus-within .swiss-dial-needle, .prism-slider-row.is-hover-demo .swiss-dial-needle, .swiss-dial-wrap.is-dragging .swiss-dial-needle { height: 17px; }
+.swiss-dial-wrap .prism-range { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: ew-resize; z-index: 4; border: 0; background: transparent; }
+.swiss-dial-focus { position: absolute; inset: 1px -2px; border-radius: 3px; pointer-events: none; }
+.swiss-dial-wrap .prism-range:focus-visible + .swiss-dial-focus { outline: 1.5px solid var(--swiss-cursor); outline-offset: 2px; }
+
+/* Hero Stage 1: Appearance Live Optical Specimen Window */
+.swiss-hero-band { padding: 15px 20px 17px; border-bottom: 1px solid var(--swiss-seam); }
+.swiss-specimen { position: relative; height: 148px; border-radius: 6px; background: var(--swiss-stage); border: 1px solid var(--swiss-seam); padding: 9px 12px 11px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.swiss-spec-ambient { position: absolute; inset: 0; pointer-events: none; opacity: var(--spec-bg-glow, 0.35); background: radial-gradient(115% 95% at 78% 12%, var(--spec-accent-glow, rgba(138, 180, 248, 0.24)), transparent 68%); }
+.swiss-spec-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 16px; }
+.swiss-spec-label { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 500; color: var(--ink-muted); letter-spacing: 0.04em; }
+.swiss-spec-meta { font-family: var(--font-mono); font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.swiss-signal-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: 0 0 auto; display: inline-block; }
+.swiss-signal-dot.is-amber { background: var(--warn); }
+.swiss-signal-dot.is-off { background: var(--swiss-signal-off); }
+.swiss-spec-ide { position: relative; z-index: 2; flex: 1; border-radius: var(--spec-radius, 5px); background: var(--swiss-stage-inner); border: 1px solid var(--swiss-seam); display: grid; grid-template-columns: 76px 1fr; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14); }
+:host([data-theme="light"]) .swiss-spec-ide { box-shadow: 0 6px 18px rgba(34, 28, 18, 0.08); }
+.swiss-spec-side { background: var(--swiss-stage-bar); border-right: 1px solid var(--swiss-seam); padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.swiss-spec-dots { display: flex; gap: 3px; margin-bottom: 2px; }
+.swiss-spec-dots span { width: 4px; height: 4px; border-radius: 50%; background: var(--swiss-tick-major); display: block; }
+.swiss-spec-line { height: 3.5px; border-radius: 2px; background: var(--swiss-baseline); width: 72%; }
+.swiss-spec-line.is-active { width: 88%; background: var(--spec-accent, var(--ink-primary)); opacity: 0.92; }
+.swiss-spec-line.w52 { width: 52%; opacity: 0.65; }
+.swiss-spec-line.w64 { width: 64%; opacity: 0.72; }
+.swiss-spec-line.w92 { width: 92%; background: var(--swiss-tick-major); opacity: 0.78; }
+.swiss-spec-line.w66 { width: 66%; background: var(--swiss-tick-major); opacity: 0.52; }
+.swiss-spec-chat { padding: 8px 10px 7px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; }
+.swiss-spec-msgs { display: flex; flex-direction: column; gap: 6px; }
+.swiss-spec-ai { width: 70%; display: flex; flex-direction: column; gap: 4px; }
+.swiss-spec-user { align-self: flex-end; width: 58%; padding: 5px 7px; border-radius: var(--spec-radius, 5px); background: var(--spec-bubble-bg, var(--swiss-qpill)); border: 1px solid var(--spec-bubble-border, var(--swiss-seam)); display: flex; flex-direction: column; gap: 3px; }
+.swiss-spec-comp { position: relative; height: 20px; border-radius: var(--spec-radius, 5px); background: var(--swiss-stage-bar); border: 1px solid var(--swiss-seam); display: flex; align-items: center; justify-content: space-between; padding: 0 7px; overflow: hidden; }
+.swiss-spec-comp::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1.5px; background: var(--spec-rim-gradient, var(--prism-top-sheen)); opacity: var(--spec-rim-opacity, 0.92); }
+.swiss-spec-comp-bar { width: 46%; height: 3px; border-radius: 2px; background: var(--swiss-tick); }
+.swiss-spec-comp-send { width: 9px; height: 9px; border-radius: 2px; background: var(--spec-accent, var(--swiss-cursor)); opacity: 0.88; }
+.swiss-type-plate { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 4px; background: var(--swiss-stage); border: 1px solid var(--swiss-seam); margin-top: 6px; }
+.swiss-type-sample { font-size: var(--swiss-type-sz, 13.5px); font-weight: 500; color: var(--ink-primary); }
+.swiss-type-code { font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-secondary); }
+
+/* Hero Stage 2: Wallpaper Wide Optical Viewfinder */
+.wp-sticky-card, :host([data-theme="light"]) .wp-sticky-card { position: relative; top: auto; padding: 0; margin: 0; border: 0; border-radius: 0; background: var(--swiss-canvas); box-shadow: none; gap: 0; }
+.wp-sticky-card::before, .wp-sticky-card::after { display: none; }
+.wp-sticky-card .wp-subtabs-host { width: 100%; }
+.wp-current-strip.swiss-viewfinder { position: relative; display: block; margin: 15px 20px 12px; height: 182px; padding: 0; border-radius: 6px; overflow: hidden; border: 1px solid var(--swiss-seam); background: #0d1522; }
+:host([data-theme="light"]) .wp-current-strip.swiss-viewfinder { background: #d2dce8; }
+.wp-current-strip.swiss-viewfinder .wp-thumb-mini { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; background-color: #101928; }
+.swiss-vf-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 2; background: radial-gradient(circle at 50% 44%, transparent 45%, rgba(0, 0, 0, 0.26) 100%); }
+:host([data-theme="light"]) .swiss-vf-vignette { background: radial-gradient(circle at 50% 44%, transparent 52%, rgba(24, 24, 22, 0.08) 100%); }
+.swiss-vf-bracket { position: absolute; width: 13px; height: 13px; pointer-events: none; z-index: 3; border-color: rgba(240, 244, 250, 0.66); border-style: solid; border-width: 0; }
+:host([data-theme="light"]) .swiss-vf-bracket { border-color: rgba(24, 24, 22, 0.50); }
+.swiss-vf-bracket.tl { top: 10px; left: 10px; border-top-width: 1px; border-left-width: 1px; }
+.swiss-vf-bracket.tr { top: 10px; right: 10px; border-top-width: 1px; border-right-width: 1px; }
+.swiss-vf-bracket.bl { bottom: 52px; left: 10px; border-bottom-width: 1px; border-left-width: 1px; }
+.swiss-vf-bracket.br { bottom: 52px; right: 10px; border-bottom-width: 1px; border-right-width: 1px; }
+.wp-strip-meta.swiss-vf-hud { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 36px; border-radius: 4px; padding: 0 10px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; z-index: 4; background: rgba(14, 15, 19, 0.82); border: 1px solid rgba(255, 255, 255, 0.11); backdrop-filter: blur(10px); }
+:host([data-theme="light"]) .wp-strip-meta.swiss-vf-hud { left: 0; right: 0; bottom: 0; border-radius: 0; height: 38px; padding: 0 12px; background: rgba(244, 241, 234, 0.94); border: 0; border-top: 1px solid rgba(24, 24, 22, 0.11); }
+.swiss-vf-hud .wp-strip-top { flex: 1 1 auto; min-width: 0; gap: 8px; }
+.swiss-vf-hud .wp-strip-titles { flex-direction: row; align-items: center; gap: 8px; }
+.swiss-vf-hud .wp-strip-name { font-size: 12.5px; font-weight: 500; color: var(--ink-primary); }
+.swiss-vf-hud-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.swiss-vf-hud .ctrl-row { padding: 0; gap: 6px; }
+.swiss-vf-hud .ctrl-label-wrap { flex: 0 0 auto; }
+.swiss-vf-hud .ctrl-label { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+
+/* Compact 1-Line Swiss Instrument Status Strip */
+.swiss-status-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 9px 20px; background: var(--swiss-notice); border-bottom: 1px solid var(--swiss-seam); }
+.swiss-status-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--ink-primary); font-variant-numeric: tabular-nums; }
+.swiss-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.swiss-status-meta { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink-muted); white-space: nowrap; flex-shrink: 0; }
+
+/* Unboxed System Modules, AI Profiles & Restrained Notices */
+.dock-module-list { gap: 0; }
+.dock-mod-card { padding: 13px 0; border-radius: 0; background: transparent; border: 0; border-bottom: 1px solid var(--swiss-seam); }
+.dock-mod-card:first-child { padding-top: 2px; }
+.dock-mod-card:last-child { border-bottom: 0; padding-bottom: 0; }
+.dock-mod-card:hover { border-color: var(--swiss-seam); background: transparent; }
+.dock-dlc-node { border-radius: 0; border: 0; border-bottom: 1px solid var(--swiss-seam); padding: 11px 0; }
+.dock-dlc-node:last-child { border-bottom: 0; padding-bottom: 0; }
+.dock-mod-dlc-tree { margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--swiss-seam); }
+.micro-badge, .dock-badge, .dock-badge-subtle, .dock-badge-key, .dock-badge-active { border-radius: 2px; border: 0; height: 18px; padding: 0 5px; font-size: 10.5px; }
+.dock-badge-active { background: var(--swiss-qpill); color: var(--ink-secondary); }
+.dock-guide-card { margin: 10px 20px 2px; border-radius: 4px; background: var(--swiss-notice); border: 1px solid var(--swiss-seam); }
+.dock-binding-box { background: transparent; border: 0; border-radius: 0; padding: 4px 0 0; }
+.dock-card .dock-fold, .dock-binding-box .dock-fold { background: transparent; border: 0; border-top: 1px solid var(--swiss-seam); border-radius: 0; padding: 8px 0 2px; }
+.dock-shortcut-row, .dock-footer-note, .dock-footer-quiet, .prism-quiet-strip { margin: 0; border-radius: 0; background: transparent; border: 0; border-bottom: 1px solid var(--swiss-seam); padding: 14px 20px; }
+.dock-footer-note { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.dock-footer-note:last-child, .dock-footer-quiet:last-child, .prism-quiet-strip:last-child { border-bottom: 0; }
+.dock-profile-card, .dock-profile-item { background: transparent; border: 0; border-bottom: 1px solid var(--swiss-seam); border-radius: 0; padding: 12px 0; }
+.dock-profile-card:first-child, .dock-profile-item:first-child { padding-top: 4px; }
+.dock-profile-card:last-child, .dock-profile-item:last-child { border-bottom: 0; padding-bottom: 0; }
+
+/* Preserve narrow 380px European non-truncation on Quiet Pills */
+@container dock-main (max-width: 345px) {
+  .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) :is(.seg-group,.prism-seg,.dock-segment) { display: flex; flex-wrap: wrap; gap: 3px; }
+  .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) :is(.seg-group,.prism-seg,.dock-segment) button { flex: 1 1 auto; min-width: max-content; padding: 4px 8px; height: auto; min-height: 28px; overflow: visible; text-overflow: clip; }
+  .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) .seg-group.is-row-5 { justify-content: flex-start; }
+  .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) .seg-group.is-row-5 button { flex: 0 1 auto; }
+  .prism-dock:not([data-lang^="zh"]):not([data-lang="ja"]):not([data-lang="ko"]) .swiss-kv-row :is(.seg-group,.prism-seg,.dock-segment) { display: inline-flex; flex-wrap: nowrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swiss-dial-ticks, .swiss-dial-needle, .seg-btn, .prism-seg-btn, .dock-seg-btn, .dock-subtab-btn, .swiss-kv-row, .prism-fold.swiss-drawer > .prism-fold-summary, .btn-subtle, .dock-btn, .btn-primary, .dock-btn-primary, .prism-btn-accent, .prism-btn-ghost { transition: none !important; animation: none !important; }
 }
