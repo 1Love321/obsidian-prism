@@ -42,13 +42,29 @@
   --sheen-opacity: 0.95;
 }
 
-/* Host / Ad Astra palette inherits live L1 tokens */
-:host(:not([data-theme="light"])[data-dark-tone="host"]) {
+/* Host / Ad Astra palette inherits live L1 tokens (dark polarity) */
+:host(:not([data-theme="light"])[data-dark-tone="host"]),
+:host([data-theme="dark"][data-dark-tone="host"]) {
   --swiss-shell: var(--ag-prism-bg-canvas, #0c0d10);
   --swiss-canvas: var(--ag-prism-bg-popover, var(--ag-prism-bg-card, #15161b));
+  --swiss-stage: var(--ag-prism-bg-card, #22242d);
+  --swiss-stage-inner: var(--ag-prism-bg-elevated, #2e313d);
+  --swiss-stage-bar: var(--ag-prism-bg-canvas, #16181f);
+  --swiss-notice: var(--ag-prism-bg-card, #1c1e26);
+  --swiss-seam: var(--ag-prism-border-subtle, rgba(255, 255, 255, 0.082));
+  --swiss-baseline: var(--ag-prism-border-default, rgba(255, 255, 255, 0.14));
+  --swiss-qpill: var(--ag-prism-bg-pill, rgba(255, 255, 255, 0.088));
+  --swiss-qpill-hover: var(--ag-prism-bg-hover, rgba(255, 255, 255, 0.044));
+  --swiss-cursor: var(--ag-prism-text-primary, #f2f4f8);
   --rail-bg: var(--swiss-shell);
   --dock-bg: var(--swiss-canvas);
   --dock-solid: var(--swiss-canvas);
+  --ink-primary: var(--ag-prism-text-primary, #f2f4f7);
+  --ink-secondary: var(--ag-prism-text-secondary, #d3d8e2);
+  --ink-muted: var(--ag-prism-text-muted, #b8becb);
+  --hairline: var(--swiss-seam);
+  --hairline-strong: var(--swiss-baseline);
+  --prism-top-sheen: var(--ag-prism-rim-gradient, linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(166, 208, 255, 0.46) 18%, rgba(214, 184, 255, 0.50) 42%, rgba(255, 224, 186, 0.46) 66%, rgba(156, 232, 214, 0.42) 84%, rgba(255, 255, 255, 0) 100%));
 }
 
 /* Warm charcoal dark palette */
@@ -113,6 +129,36 @@
   --rail-blade: #181816;
   --prism-top-sheen: linear-gradient(90deg, rgba(24, 24, 22, 0) 0%, rgba(102, 166, 236, 0.58) 18%, rgba(164, 126, 228, 0.54) 44%, rgba(224, 162, 98, 0.56) 68%, rgba(92, 188, 160, 0.50) 86%, rgba(24, 24, 22, 0) 100%);
   --sheen-opacity: 0.95;
+}
+
+/* Host / Ad Astra palette inherits live L1 tokens (light polarity with warm porcelain fallbacks) */
+:host([data-theme="light"][data-dark-tone="host"]) {
+  --swiss-shell: var(--ag-prism-bg-canvas, #ebe7de);
+  --swiss-canvas: var(--ag-prism-bg-elevated, #f4f1ea);
+  --swiss-stage: var(--ag-prism-bg-card, #e4dfd3);
+  --swiss-stage-inner: var(--ag-prism-bg-popover, #fbf9f4);
+  --swiss-stage-bar: var(--ag-prism-bg-canvas, #eee9df);
+  --swiss-notice: var(--ag-prism-bg-card, #ece8de);
+  --swiss-seam: var(--ag-prism-border-subtle, rgba(24, 24, 22, 0.11));
+  --swiss-baseline: var(--ag-prism-border-default, rgba(24, 24, 22, 0.20));
+  --swiss-qpill: var(--ag-prism-bg-pill, rgba(24, 24, 22, 0.082));
+  --swiss-qpill-hover: var(--ag-prism-bg-hover, rgba(24, 24, 22, 0.042));
+  --swiss-cursor: var(--ag-prism-text-primary, #181816);
+  --rail-bg: var(--swiss-shell);
+  --dock-bg: var(--swiss-canvas);
+  --dock-solid: var(--swiss-canvas);
+  --group-bg: transparent;
+  --group-hover: var(--swiss-qpill-hover);
+  --recessed: var(--swiss-notice);
+  --recessed-focus: var(--ag-prism-bg-hover, #e4dfd3);
+  --mod-card-bg: var(--swiss-notice);
+  --ink-primary: var(--ag-prism-text-primary, #181816);
+  --ink-secondary: var(--ag-prism-text-secondary, #302e29);
+  --ink-muted: var(--ag-prism-text-muted, #4e4a42);
+  --hairline: var(--swiss-seam);
+  --hairline-strong: var(--swiss-baseline);
+  --rail-blade: var(--swiss-cursor);
+  --prism-top-sheen: var(--ag-prism-rim-gradient, linear-gradient(90deg, rgba(24, 24, 22, 0) 0%, rgba(102, 166, 236, 0.58) 18%, rgba(164, 126, 228, 0.54) 44%, rgba(224, 162, 98, 0.56) 68%, rgba(92, 188, 160, 0.50) 86%, rgba(24, 24, 22, 0) 100%));
 }
 
 .prism-dock[data-active-tab="wallpaper"],
@@ -273,6 +319,7 @@
 .swiss-vf-bracket.br { bottom: 52px; right: 10px; border-bottom-width: 1px; border-right-width: 1px; }
 .wp-strip-meta.swiss-vf-hud { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 36px; border-radius: 4px; padding: 0 10px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; z-index: 4; background: rgba(14, 15, 19, 0.82); border: 1px solid rgba(255, 255, 255, 0.11); backdrop-filter: blur(10px); }
 :host([data-theme="light"]) .wp-strip-meta.swiss-vf-hud { left: 0; right: 0; bottom: 0; border-radius: 0; height: 38px; padding: 0 12px; background: rgba(244, 241, 234, 0.94); border: 0; border-top: 1px solid rgba(24, 24, 22, 0.11); }
+:host([data-theme="light"][data-dark-tone="host"]) .wp-strip-meta.swiss-vf-hud { background: var(--ag-prism-bg-popover, rgba(244, 241, 234, 0.94)); border-top-color: var(--swiss-seam); }
 .swiss-vf-hud .wp-strip-top { flex: 1 1 auto; min-width: 0; gap: 8px; }
 .swiss-vf-hud .wp-strip-titles { flex-direction: row; align-items: center; gap: 8px; }
 .swiss-vf-hud .wp-strip-name { font-size: 12.5px; font-weight: 500; color: var(--ink-primary); }

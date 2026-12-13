@@ -595,3 +595,214 @@ test('7. Wave 3B-2: AI prompt-enhancer race/rollback + live sync, and dock-shell
   assert.equal(shEnv.sandbox.__agPrismDockI18n.packs.de?.tabAppearance, 'Darstellung', 'Fetched dock-i18n-pack dictionary must be cached into __agPrismDockI18n.packs');
   dockInst.destroy();
 });
+
+test('8. Phase C: dock-specimen CSS var wiring, dock-swiss host polarity pass-through, fold retention, search auto-unfold & cD() cleanup', async () => {
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+
+  // 8A) dock-swiss.css hygiene + dark/light [data-dark-tone="host"] --ag-prism-* pass-through
+  const swissPath = path.join(DOCK_DIR, 'dock-swiss.css');
+  assertFileHygiene([swissPath]);
+  const swissCss = fs.readFileSync(swissPath, 'utf8');
+  assertCssHygiene(swissCss, 'dock-swiss.css');
+  const darkHostBlock = swissCss.match(/:host\(:not\(\[data-theme="light"\]\)\[data-dark-tone="host"\]\)[\s\S]*?\{([\s\S]*?)\}/);
+  assert.ok(darkHostBlock, 'dock-swiss.css must bridge dark [data-dark-tone="host"]');
+  const lightHostBlock = swissCss.match(/:host\(\[data-theme="light"\]\[data-dark-tone="host"\]\)\s*\{([\s\S]*?)\}/);
+  assert.ok(lightHostBlock, 'dock-swiss.css must bridge light [data-dark-tone="host"]');
+  for (const [label, block] of [['dark host', darkHostBlock[1]], ['light host', lightHostBlock[1]]]) {
+    for (const v of [
+      '--ink-primary: var(--ag-prism-text-primary',
+      '--ink-secondary: var(--ag-prism-text-secondary',
+      '--ink-muted: var(--ag-prism-text-muted',
+      '--swiss-stage: var(--ag-prism-bg-card',
+      '--swiss-notice: var(--ag-prism-bg-card',
+      '--swiss-seam: var(--ag-prism-border-subtle',
+      '--swiss-baseline: var(--ag-prism-border-default',
+    ]) {
+      assert.ok(block.includes(v), `dock-swiss.css ${label} must include ${v}`);
+    }
+  }
+
+  // 8B) dock-specimen.js + dock-ui-kit.js set CSS custom properties via setProperty (both with uiKit and standalone fallback)
+  const attachRealStyle = (el) => {
+    if (!el || el.__agRealStyle) return el;
+    el.__agRealStyle = true;
+    const props = new Map();
+    el.style = {
+      cssText: '',
+      setProperty(k, v) { props.set(String(k), String(v ?? '')); el.style[k] = String(v ?? ''); },
+      removeProperty(k) { const prev = props.get(String(k)) || ''; props.delete(String(k)); delete el.style[k]; return prev; },
+      getPropertyValue(k) { return props.get(String(k)) || ''; },
+    };
+    return el;
+  };
+  for (const scripts of [
+    [...I18N_FILES, 'dock-bridges.js', 'dock-ui-kit.js', 'dock-specimen.js'],
+    [...I18N_FILES, 'dock-specimen.js'],
+  ]) {
+    const { doc, sandbox } = loadDockScripts(scripts);
+    const origC = doc.createElement.bind(doc);
+    doc.createElement = (tg) => attachRealStyle(origC(tg));
+    const sp = sandbox.__agPrismDockSpecimen;
+    const hero = sp.renderAppearanceSpecimen(
+      { doc, win: sandbox, t: mkT(sandbox, 'en') },
+      { resolvedTheme: 'dark', palette: 'obsidian', glowStyle: 'neon', glowStrength: 'vivid', accentTone: 'cobalt', cornerStyle: 'soft', ambientIntensity: 85, visualAccents: true }
+    );
+    const specEl = findAll(hero, (n) => n.getAttribute?.('data-testid') === 'prism-appearance-specimen')[0];
+    assert.ok(specEl, 'renderAppearanceSpecimen must render specimen element');
+    assert.equal(specEl.style.getPropertyValue('--spec-radius'), '9px');
+    assert.equal(specEl.style.getPropertyValue('--spec-accent'), '#4f8ef7');
+    assert.equal(specEl.style.getPropertyValue('--spec-rim-opacity'), '1');
+    assert.ok(specEl.style.getPropertyValue('--spec-bubble-bg').includes('#4f8ef7'));
+
+    const tp = sp.renderTypeSpecimen({ doc, win: sandbox, t: mkT(sandbox, 'en') }, { uiFontSize: '16px', ligatures: true });
+    assert.equal(tp.style.getPropertyValue('--swiss-type-sz'), '16px');
+  }
+
+  // 8C) Full Shadow DOM shell integration: fold retention across patchConfig + async WP hydration + search auto-unfold
+  const { doc, sandbox } = loadDockScripts([]);
+  const origCreate = doc.createElement.bind(doc);
+  const patchShadowEl = (node) => {
+    if (!node || node.__agPhaseCPatched) return node;
+    node.__agPhaseCPatched = true;
+    attachRealStyle(node);
+    const listeners = new Map();
+    Object.defineProperty(node, 'childNodes', { get: () => node.children, configurable: true });
+    node.focus = () => {};
+    node.select = () => {};
+    node.scrollIntoView = () => {};
+    node.addEventListener = (ev, fn) => { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); };
+    node.removeEventListener = (ev, fn) => { const l = listeners.get(ev); const i = l ? l.indexOf(fn) : -1; if (i >= 0) l.splice(i, 1); };
+    node.dispatchEvent = (ev) => {
+      const e = ev && typeof ev === 'object' ? ev : { type: String(ev || '') };
+      if (!e.target) e.target = node;
+      if (!e.preventDefault) e.preventDefault = () => {};
+      if (!e.stopPropagation) e.stopPropagation = () => {};
+      for (const fn of [...(listeners.get(e.type) || [])]) fn(e);
+      return true;
+    };
+    node.click = () => { if (!node.disabled) node.dispatchEvent({ type: 'click', target: node }); };
+    const origQsa = node.querySelectorAll?.bind(node);
+    if (origQsa) {
+      node.querySelectorAll = (sel) => {
+        const m = typeof sel === 'string' && sel.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+        if (m) {
+          const out = [];
+          const walk = (cur) => {
+            for (const c of cur.children || []) {
+              if (c.getAttribute?.(m[1]) === m[2]) out.push(c);
+              walk(c);
+            }
+          };
+          walk(node);
+          return out;
+        }
+        return origQsa(sel);
+      };
+      node.querySelector = (sel) => node.querySelectorAll(sel)[0] || null;
+    }
+    node.attachShadow = ({ mode = 'open' } = {}) => {
+      const sr = patchShadowEl(origCreate('shadow-root'));
+      sr.nodeType = 11;
+      sr.mode = mode;
+      sr.host = node;
+      node.shadowRoot = sr;
+      return sr;
+    };
+    return node;
+  };
+  doc.createElement = (tg) => patchShadowEl(origCreate(tg));
+  patchShadowEl(doc.documentElement);
+  patchShadowEl(doc.head);
+  patchShadowEl(doc.body);
+
+  let resolveWpGetState = null;
+  Object.assign(sandbox, {
+    __agPrismSetting: () => Promise.resolve({ ok: true }),
+    __agPrismDockCall: (raw) => {
+      const req = JSON.parse(raw);
+      sandbox.__agPrismDockResolve?.(req.id, { ok: true });
+    },
+    __agPrismWallpaperCall: (raw) => {
+      const req = JSON.parse(raw);
+      if (req.action === 'get-state') {
+        resolveWpGetState = () => sandbox.__agPrismWallpaperResolve?.(req.id, {
+          ok: true,
+          config: { enabled: false, slots: { dark: { opacity: 0.42, blurPx: 4, directorMood: 'focus', stage: 'island' } } },
+        });
+        return;
+      }
+      sandbox.__agPrismWallpaperResolve?.(req.id, { ok: true, config: { enabled: false } });
+    },
+  });
+
+  for (const name of [
+    ...I18N_FILES,
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
+    'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-tab-wallpaper.js',
+    'dock-host-trigger.js', 'dock-shell.js',
+  ]) {
+    const fp = path.join(DOCK_DIR, name);
+    vm.runInContext(fs.readFileSync(fp, 'utf8'), vm.createContext(sandbox), { filename: fp });
+  }
+
+  const dock = sandbox.__agPrismDock;
+  dock.open({ tab: 'appearance', skipHydrate: true });
+  const shadow = doc.querySelector('[data-testid="ag-prism-dock-host"]').shadowRoot;
+  const appOptFold = shadow.querySelector('details[data-dock-fold="appearance-optics"]');
+  const appTypeFold = shadow.querySelector('details[data-dock-fold="appearance-type"]');
+  assert.ok(appOptFold && appTypeFold, 'Appearance must expose appearance-optics and appearance-type folds');
+  appOptFold.open = true;
+  appTypeFold.open = true;
+
+  // Toggle darkAuraStyle inside appearance-optics -> patchConfig redraws, both folds must remain open
+  const neonBtn = findAll(appOptFold, (n) => n.getAttribute?.('data-testid') === 'prism-dock-darkAuraStyle-neon')[0];
+  assert.ok(neonBtn, 'darkAuraStyle neon pill must render inside appearance-optics');
+  neonBtn.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(shadow.querySelector('details[data-dock-fold="appearance-optics"]')?.open, true, 'appearance-optics fold must stay open after patchConfig rerender');
+  assert.equal(shadow.querySelector('details[data-dock-fold="appearance-type"]')?.open, true, 'appearance-type fold must stay open after patchConfig rerender');
+
+  // Switch to wallpaper/optics, open wp-optics-adv, resolve async get-state -> wp-optics-adv must stay open
+  dock.switchTab('wallpaper', 'optics');
+  const wpAdvFold = shadow.querySelector('details[data-dock-fold="wp-optics-adv"]');
+  assert.ok(wpAdvFold, 'Wallpaper optics must expose wp-optics-adv fold');
+  wpAdvFold.open = true;
+  resolveWpGetState?.();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(shadow.querySelector('details[data-dock-fold="wp-optics-adv"]')?.open, true, 'wp-optics-adv fold must stay open after async wallpaper get-state hydration');
+
+  // Search jump for folded fields auto-expands ancestor <details>
+  const searchInput = shadow.querySelector('.dock-search-input');
+  for (const [query, key, expectedFold] of [
+    ['cornerStyle', 'cornerStyle', 'appearance-optics'],
+    ['ambientIntensity', 'ambientIntensity', 'appearance-optics'],
+    ['codeFont', 'codeFont', 'appearance-type'],
+    ['wp.pauseOnBlur', 'wp.pauseOnBlur', 'wp-optics-adv'],
+  ]) {
+    searchInput.value = query;
+    searchInput.dispatchEvent({ type: 'input', target: searchInput });
+    await new Promise((r) => setTimeout(r, 65));
+    const card = findAll(shadow, (n) => n.classList?.contains?.('dock-search-card') && n.getAttribute?.('data-search-key') === key)[0];
+    assert.ok(card, `Search must find folded item ${key}`);
+    card.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(shadow.querySelector(`details[data-dock-fold="${expectedFold}"]`)?.open, true, `Searching ${key} must auto-expand ancestor ${expectedFold}`);
+  }
+  dock.destroy();
+
+  // 8D) builders-prism-dock.cjs cD() cleans up __agPrismDockSpecimen when prismDock === 'off'
+  const offExpr = cdp.buildPrismDockExpression({ ...cdp.DEFAULT_CONFIG, language: 'en' }, { noDiskCache: true });
+  const offDoc = createSettingsMiniDom().doc;
+  offDoc.title = 'Antigravity';
+  const offSb = {
+    document: offDoc,
+    location: { href: 'vscode-file://vscode-app/index.html', protocol: 'vscode-file:' },
+    __agPrism: { getState: () => ({ cfg: { prismDock: 'off' } }) },
+    __agPrismDockSpecimen: { version: '2.0.0' },
+  };
+  offSb.window = offSb;
+  offSb.globalThis = offSb;
+  const offRes = vm.runInNewContext(offExpr, offSb);
+  assert.equal(offRes?.status, 'off');
+  assert.equal(offSb.__agPrismDockSpecimen, undefined, 'cD() must clean __agPrismDockSpecimen when prismDock is off');
+});

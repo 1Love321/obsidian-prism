@@ -14,7 +14,7 @@
     if(O(o)){
       if(o.class)n.className=o.class;
       if(o.text!=null&&o.text!=='')n.textContent=String(o.text);
-      if(o.style&&n.style&&O(o.style))Object.assign(n.style,o.style);
+      if(o.style&&n.style){if(typeof o.style==='string')n.style.cssText=o.style;else if(O(o.style))for(const[sk,sv]of Object.entries(o.style)){if(sk.startsWith('--'))n.style.setProperty?.(sk,String(sv??''));else n.style[sk]=sv;}}
       if(O(o.attrs))for(const[ak,av]of Object.entries(o.attrs))if(av!=null&&av!==false)n.setAttribute?.(ak,av===true?'':String(av));
     }
     if(Array.isArray(ch))for(const c of ch)if(c&&typeof c==='object')n.appendChild(c);

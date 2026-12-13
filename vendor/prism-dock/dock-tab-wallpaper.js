@@ -251,7 +251,11 @@ function render(box,c){
   if(box===ui.box&&ui.lastSub===ui.subtab&&ui.subtab==='gallery'&&!ui.loadErr&&ui.rSig===sig&&qs(box,stSel)&&qs(box,tdS('gallery-host'))&&qs(box,tdS('zone-light'))){
     setCommitted(c,wp,cfg);syncActiveSelection(c);gal()?.syncFooter?.(c,bridge);return;
   }
-  const gen=++ui.renderGen;gal()?.disposeActive?.('rerender');weP()?.disposeActive?.();clr(box,c);
+  const gen=++ui.renderGen;gal()?.disposeActive?.('rerender');weP()?.disposeActive?.();
+  const openFolds=new Set();
+  const prevDs=box.querySelectorAll?.('details[data-dock-fold]')||[];
+  for(let i=0;i<prevDs.length;i++)if(prevDs[i].open||prevDs[i].hasAttribute?.('open')){const fk=prevDs[i].getAttribute?.('data-dock-fold');if(fk)openFolds.add(fk);}
+  clr(box,c);
   ui.box=box;ui.lastSub=ui.subtab;ui.rSig=sig;
   if(!ui.hydrated&&!ui.hydrating&&!ui.loadErr&&Fn(c?.callWallpaper)){
     if(wp.slots||wp.config){ui.hydrated=true;ui.loadErr=null;}
@@ -343,6 +347,7 @@ function render(box,c){
   else{const isS=ui.subtab==='scene',s=dv(c,isS?'wp-scene-host':'wp-gallery-host',null,isS?'scene-host':'gallery-host');box.appendChild(s);isS?mountSceneTab(s,c,gen,eff,wp,cfg,sn):mountGal(s,c,gen);}
   ui.footerEl=mk(c,'footer',{class:'dock-footer-note','data-prism-control':'wp.disableModule',...td('quiet-footer')},[mk(c,'span',{class:'dock-footer-text',text:tx(c,'wpDisableDesc')}),dv(c,'dock-footer-actions',[bt(c,'btn-danger-quiet',tx(c,'wpDisableBtn'),()=>{const fn=c.disableModuleWithUndo||gB(c)?.disableModuleWithUndo;if(Fn(fn))void fn({ctx:c,moduleId:'wallpaper',moduleLabel:tx(c,'tabWallpaper','Wallpaper'),fallbackTab:'appearance'});},'disable-btn')])]);
   gal()?.syncFooter?.(c,bridge);box.appendChild(ui.footerEl);
+  if(openFolds.size){const nextDs=box.querySelectorAll?.('details[data-dock-fold]')||[];for(let i=0;i<nextDs.length;i++){const fk=nextDs[i].getAttribute?.('data-dock-fold');if(fk&&openFolds.has(fk)){nextDs[i].open=true;nextDs[i].setAttribute?.('open','');}}}
 }
 
 function getSearchItems(c){
