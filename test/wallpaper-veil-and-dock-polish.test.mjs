@@ -879,3 +879,257 @@ test('9. Prism Dock v3: zero blind-cycling kv-rows, weight synthesis, soft-bound
   assert.equal(host.getAttribute('data-motion'), 'ultra', 'ignoreReducedMotion=true must restore ultra motion tier');
   dock.destroy();
 });
+
+test('10. Cross-redraw segmented FLIP survives pCf full-tree replacement across ultra/standard/subtle/off & optsSig fallback', async () => {
+  let reducedMotion = false;
+  const animLog = [];
+  const { doc, sandbox } = loadDockScripts([], {
+    matchMedia: (q) => ({ matches: q.includes('prefers-reduced-motion') ? reducedMotion : false }),
+  });
+  const origCreate = doc.createElement.bind(doc);
+  const patchFlipEl = (node) => {
+    if (!node || node.__agFlipPatched) return node;
+    node.__agFlipPatched = true;
+    const capMap = new Map();
+    const bubMap = new Map();
+    Object.defineProperty(node, 'childNodes', { get: () => node.children, configurable: true });
+    Object.defineProperty(node, 'ownerDocument', { get: () => doc, configurable: true });
+    Object.defineProperty(node, 'isConnected', {
+      get() {
+        let p = node;
+        while (p) {
+          if (p === doc || p === doc.body || p === doc.documentElement) return true;
+          p = p.parentNode || p.parentElement || p.host;
+        }
+        return false;
+      },
+      configurable: true,
+    });
+    node.clientLeft = 1;
+    node.clientTop = 1;
+    node.focus = () => {};
+    node.select = () => {};
+    node.scrollIntoView = () => {};
+    node.remove = () => { node.parentNode?.removeChild?.(node); };
+    node.addEventListener = (ev, fn, cap) => {
+      const m = cap === true || cap?.capture ? capMap : bubMap;
+      if (!m.has(ev)) m.set(ev, []);
+      m.get(ev).push(fn);
+    };
+    node.removeEventListener = (ev, fn, cap) => {
+      const m = cap === true || cap?.capture ? capMap : bubMap;
+      const l = m.get(ev);
+      const i = l ? l.indexOf(fn) : -1;
+      if (i >= 0) l.splice(i, 1);
+    };
+    const buildPath = () => {
+      const p = [];
+      let cur = node;
+      while (cur) { p.push(cur); cur = cur.parentNode || cur.parentElement; }
+      return p;
+    };
+    node.dispatchEvent = (ev) => {
+      const e = ev && typeof ev === 'object' ? ev : { type: String(ev || '') };
+      if (!e.target) e.target = node;
+      let stopped = false;
+      e.preventDefault = () => {};
+      e.stopPropagation = () => { stopped = true; };
+      e.stopImmediatePropagation = () => { stopped = true; };
+      const pathNodes = buildPath();
+      e.composedPath = () => pathNodes;
+      for (let i = pathNodes.length - 1; i >= 1; i--) {
+        for (const fn of [...(pathNodes[i].__agCapMap?.get(e.type) || [])]) fn(e);
+        if (stopped) return true;
+      }
+      for (const fn of [...(capMap.get(e.type) || []), ...(bubMap.get(e.type) || [])]) fn(e);
+      if (stopped) return true;
+      for (let i = 1; i < pathNodes.length; i++) {
+        for (const fn of [...(pathNodes[i].__agBubMap?.get(e.type) || [])]) fn(e);
+        if (stopped) return true;
+      }
+      return true;
+    };
+    node.__agCapMap = capMap;
+    node.__agBubMap = bubMap;
+    node.click = () => { if (!node.disabled) node.dispatchEvent({ type: 'click', target: node }); };
+    node.getBoundingClientRect = () => {
+      const cls = String(node.className || '');
+      if (/\b(?:seg-group|prism-seg|dock-segment|dock-subtabs)\b/.test(cls)) {
+        return { left: 20, top: 100, width: 320, height: 35, right: 340, bottom: 135 };
+      }
+      if (/\b(?:seg-btn|prism-seg-btn|dock-seg-btn|dock-subtab-btn)\b/.test(cls)) {
+        const siblings = (node.parentNode?.children || []).filter((c) => /\b(?:seg-btn|prism-seg-btn|dock-seg-btn|dock-subtab-btn)\b/.test(String(c.className || '')));
+        const idx = Math.max(0, siblings.indexOf(node));
+        const w = 72;
+        const left = 24 + idx * 76;
+        return { left, top: 104, width: w, height: 27, right: left + w, bottom: 131 };
+      }
+      return { left: 0, top: 0, width: 360, height: 32, right: 360, bottom: 32 };
+    };
+    node.animate = (kf, opts) => {
+      const rec = { cls: String(node.className || ''), kf, opts, cancelled: false };
+      animLog.push(rec);
+      const an = {
+        cancel() { rec.cancelled = true; this.oncancel?.(); },
+        finish() { this.onfinish?.(); },
+        onfinish: null,
+        oncancel: null,
+      };
+      return an;
+    };
+    const origQsa = node.querySelectorAll?.bind(node);
+    const matchSingle = (el, sel) => {
+      const s = sel.trim();
+      if (!s) return false;
+      if (s.startsWith('.')) return s.slice(1).split('.').every((c) => el.classList?.contains?.(c));
+      const am = s.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
+      if (am) return am[2] !== undefined ? el.getAttribute?.(am[1]) === am[2] : el.hasAttribute?.(am[1]);
+      return String(el.tagName || '').toLowerCase() === s.toLowerCase();
+    };
+    const matchAny = (el, sel) => String(sel || '').split(',').some((part) => matchSingle(el, part));
+    node.closest = (sel) => {
+      for (let cur = node; cur; cur = cur.parentNode || cur.parentElement) {
+        if (matchAny(cur, sel)) return cur;
+      }
+      return null;
+    };
+    if (origQsa) {
+      node.querySelectorAll = (sel) => {
+        if (typeof sel === 'string' && (sel.includes(',') || sel.startsWith('[') || sel.startsWith('.'))) {
+          const out = [];
+          const walk = (cur) => {
+            for (const c of cur.children || []) {
+              if (matchAny(c, sel)) out.push(c);
+              walk(c);
+            }
+          };
+          walk(node);
+          return out;
+        }
+        return origQsa(sel);
+      };
+      node.querySelector = (sel) => node.querySelectorAll(sel)[0] || null;
+    }
+    node.attachShadow = ({ mode = 'open' } = {}) => {
+      const sr = patchFlipEl(origCreate('shadow-root'));
+      sr.nodeType = 11;
+      sr.mode = mode;
+      sr.host = node;
+      node.shadowRoot = sr;
+      return sr;
+    };
+    return node;
+  };
+  doc.createElement = (tg) => patchFlipEl(origCreate(tg));
+  patchFlipEl(doc.documentElement);
+  patchFlipEl(doc.head);
+  patchFlipEl(doc.body);
+
+  Object.assign(sandbox, {
+    __agPrismSetting: () => Promise.resolve({ ok: true }),
+    __agPrismDockCall: (raw) => {
+      const req = JSON.parse(raw);
+      sandbox.__agPrismDockResolve?.(req.id, { ok: true });
+    },
+  });
+  for (const name of [
+    ...I18N_FILES,
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-specimen.js',
+    'dock-tab-appearance.js', 'dock-host-trigger.js', 'dock-shell.js',
+  ]) {
+    const fp = path.join(DOCK_DIR, name);
+    vm.runInContext(fs.readFileSync(fp, 'utf8'), vm.createContext(sandbox), { filename: fp });
+  }
+
+  const dock = sandbox.__agPrismDock;
+  dock.open({ tab: 'appearance', skipHydrate: true });
+  const sr = doc.querySelector('[data-testid="ag-prism-dock-host"]').shadowRoot;
+  const optFold = findAll(sr, (n) => n.getAttribute?.('data-dock-fold') === 'appearance-optics')[0];
+  optFold.open = true;
+
+  // 1) ultra: clicking ambientIntensity 100 -> 70 triggers full pCf redraw and launches GPU translate3d + scaleX .swiss-flip-thumb
+  animLog.length = 0;
+  const oldAmbGrp = byTestId(sr, 'prism-dock-ctrl-ambientIntensity').querySelector('.seg-group');
+  byTestId(sr, 'prism-dock-ambientIntensity-70').click();
+  const newAmbGrp = byTestId(sr, 'prism-dock-ctrl-ambientIntensity').querySelector('.seg-group');
+  assert.notEqual(oldAmbGrp, newAmbGrp, 'pCf must replace seg-group DOM node on redraw');
+  assert.equal(oldAmbGrp.isConnected, false, 'Old seg-group must be detached after pCf redraw');
+  const ultraAmbFlips = animLog.filter((a) => a.cls === 'swiss-flip-thumb');
+  assert.ok(ultraAmbFlips.length >= 1, 'ultra ambientIntensity must fire cross-redraw .swiss-flip-thumb FLIP');
+  assert.equal(ultraAmbFlips[0].opts.duration, 240);
+  assert.equal(ultraAmbFlips[0].opts.easing, 'cubic-bezier(0.34, 1.32, 0.64, 1)');
+  assert.ok(ultraAmbFlips[0].kf[0].transform.includes('translate3d(') && ultraAmbFlips[0].kf[0].transform.includes('scaleX('));
+
+  // 2) ultra: clicking accentTone follow -> cobalt across redraw
+  animLog.length = 0;
+  byTestId(sr, 'prism-dock-accentTone-cobalt').click();
+  const ultraAccFlips = animLog.filter((a) => a.cls === 'swiss-flip-thumb');
+  assert.ok(ultraAccFlips.length >= 1, 'ultra accentTone must fire cross-redraw .swiss-flip-thumb FLIP');
+
+  // 3) standard: 180ms cubic-bezier(0.22, 1, 0.36, 1)
+  dock.sync({ motionLevel: 'standard' });
+  animLog.length = 0;
+  byTestId(sr, 'prism-dock-accentTone-iris').click();
+  const stdFlips = animLog.filter((a) => a.cls === 'swiss-flip-thumb');
+  assert.ok(stdFlips.length >= 1 && stdFlips[0].opts.duration === 180 && stdFlips[0].opts.easing === 'cubic-bezier(0.22, 1, 0.36, 1)');
+
+  // 4) subtle: 110ms fade, 0 .swiss-flip-thumb
+  dock.sync({ motionLevel: 'subtle' });
+  animLog.length = 0;
+  byTestId(sr, 'prism-dock-accentTone-amber').click();
+  assert.equal(animLog.filter((a) => a.cls === 'swiss-flip-thumb').length, 0);
+  assert.ok(animLog.some((a) => a.cls.includes('seg-btn') && a.opts.duration === 110));
+
+  // 5) off & prefers-reduced-motion: strictly 0 flips
+  dock.sync({ motionLevel: 'off' });
+  animLog.length = 0;
+  byTestId(sr, 'prism-dock-ambientIntensity-100').click();
+  byTestId(sr, 'prism-dock-accentTone-follow').click();
+  assert.equal(animLog.length, 0, 'motionLevel=off must fire strictly 0 animations');
+
+  reducedMotion = true;
+  dock.sync({ motionLevel: 'ultra', ignoreReducedMotion: false });
+  animLog.length = 0;
+  byTestId(sr, 'prism-dock-ambientIntensity-70').click();
+  assert.equal(animLog.length, 0, 'prefers-reduced-motion must fire strictly 0 animations');
+  dock.destroy();
+
+  // 6) optsSig fallback: attribute-less seg-group survives full DOM replacement via option value fingerprint
+  reducedMotion = false;
+  const dock2 = doc.createElement('aside');
+  dock2.className = 'prism-dock';
+  dock2.setAttribute('data-motion', 'ultra');
+  dock2.setAttribute('data-active-tab', 'wallpaper');
+  const main2 = doc.createElement('div');
+  main2.className = 'dock-main';
+  dock2.appendChild(main2);
+  doc.body.appendChild(dock2);
+  const mCtl2 = sandbox.__agPrismDockSpecimen.bindDockMotion({ dock: dock2, main: main2, win: sandbox, doc });
+  let curFilter = 'all';
+  const renderBareSeg = () => {
+    mCtl2.beforeDraw(true);
+    main2.replaceChildren();
+    const g = doc.createElement('div');
+    g.className = 'seg-group is-compact';
+    for (const val of ['all', 'video', 'scene']) {
+      const b = doc.createElement('button');
+      b.className = val === curFilter ? 'seg-btn is-active' : 'seg-btn';
+      b.setAttribute('data-value', val);
+      b.textContent = val;
+      b.addEventListener('click', () => { curFilter = val; renderBareSeg(); });
+      g.appendChild(b);
+    }
+    main2.appendChild(g);
+    mCtl2.afterDraw();
+    return g;
+  };
+  const bareOld = renderBareSeg();
+  animLog.length = 0;
+  bareOld.children[2].click();
+  const bareNew = main2.querySelector('.seg-group');
+  assert.notEqual(bareOld, bareNew, 'optsSig test must replace seg-group node');
+  const bareFlips = animLog.filter((a) => a.cls === 'swiss-flip-thumb');
+  assert.ok(bareFlips.length >= 1, 'Attribute-less seg-group must FLIP across redraw via optsSig');
+  mCtl2.dispose();
+  dock2.remove();
+});

@@ -189,7 +189,7 @@
 .seg-btn:hover, .prism-seg-btn:hover, .dock-seg-btn:hover { background:var(--swiss-qpill-hover); color:var(--ink-primary); }
 .seg-btn.is-active, .prism-seg-btn.is-active, .prism-seg-btn[data-active="1"], .prism-seg-btn[aria-pressed="true"], .dock-seg-btn.is-active { background:var(--sw-thmb); border-color:var(--sw-thmb-bd); color:var(--ink-primary); font-weight:600; box-shadow:var(--sw-thmb-sh); }
 .seg-btn.is-flip-flying, .prism-seg-btn.is-flip-flying, .dock-seg-btn.is-flip-flying { background:transparent !important; border-color:transparent !important; box-shadow:none !important; }
-.swiss-flip-thumb { position:absolute; z-index:0; border-radius:5px; background:var(--sw-thmb); border:1px solid var(--sw-thmb-bd); box-shadow:var(--sw-thmb-sh); pointer-events:none; will-change:transform; }
+.swiss-flip-thumb { position:absolute; z-index:0; box-sizing:border-box; border-radius:5px; background:var(--sw-thmb); border:1px solid var(--sw-thmb-bd); box-shadow:var(--sw-thmb-sh); pointer-events:none; will-change:transform; }
 .seg-group.is-row-4 button, .dock-segment.is-row-4 button { height:27px; min-height:27px; padding:0 4px; font-size:12px; }
 .seg-group.is-row-5 .seg-btn { height:27px; min-height:27px; padding:0 4px; font-size:11.5px; gap:4px; }
 .accent-dot { width:7px; height:7px; border:0; }
