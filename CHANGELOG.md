@@ -38,8 +38,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   - Added neutral host-aligned styling (`Ch29 nativeSkin`) unified under the `Interaction & Workflow Suite (Beta)` toggle with `palette="host"` co-existence yield (`#373`) and `0 B` teardown, plus 11-locale tooltip copy (`modTipCodexSuite`).
   - Distinguished `Antigravity v2.40.0` top `.agy-scroll-bottom.top-4` (`Scroll to Top`) from bottom `Scroll to Bottom` (`#419`, `#9`) so bottom clicks glide smoothly and clear scroll-lock; added `"Scroll to Top"` translations across `zh-CN`, `tr`, `vi`, and `pt-BR`.
   - Unified Pinned Dock width variables, excluded the right-side fullscreen tab strip and `×` close button from window-drag hitboxes (`no-drag`, `z-index: 45`), and upgraded inline conversation galleries with `640px` thumbnails, separate original/thumb caches, redacted `mediaId` high-res lightbox viewing, and `IntersectionObserver` lazy hydration.
-- **Merged Community PRs & Targeted Bug Fixes (`PR #413`, `PR #414`, `#412`, `#426`, `#421`, `#417`)**:
-  - Merged [PR #413](https://github.com/RMvdesi/obsidian-prism/pull/413) (`@fishrc`) and fixed `#412` + `#426`: switched footer trigger spans and `effort-slider` menu labels to `overflow: clip visible` + `text-box: normal`, eliminating descender and `16px` CJK vertical clipping on model names, `Extra High` depth labels, and permissions pills while keeping narrow collapse intact.
+- **Merged Community PRs & Targeted Bug Fixes (`PR #413`, `PR #414`, `#412`, `#415`, `#426`, `#421`, `#417`)**:
+  - Merged [PR #413](https://github.com/RMvdesi/obsidian-prism/pull/413) (`@fishrc`) and fixed `#412` + `#415` + `#426`: switched footer trigger spans and `effort-slider` menu labels to `overflow: clip visible` + `text-box: normal`, eliminating descender and `16px` CJK vertical clipping on model names, `Extra High` depth labels, and permissions pills while keeping narrow collapse intact.
   - Merged [PR #414](https://github.com/RMvdesi/obsidian-prism/pull/414) (`@beihuNF`): preserved expanded `<details>` folds across in-place Prism Dock `patchConfig` rerenders (`dock-shell.js`) and prevented `.wp-path-fold-body` custom path inputs from overflowing (`dock-components.css`).
   - Fixed `#421`: added `e.stopPropagation()` and a `0ms` next-tick defer when clicking the Prism Dock bridge button inside legacy `[role="dialog"]` settings modals (`settings-panel.js`), preventing focus-trap flicker.
   - Fixed `#417`: kept completed subagent `.db` files intact when their `parentId` belongs to a running unarchived main session while strictly upholding `Law 7b` (zero access to host `conversation_summaries.db`).
@@ -61,8 +61,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **原生设置/审批卡克制换肤（`Ch29`）、`2.40.0` 顶底滚钮区分、全屏页签与高清灯箱**：
   - 新增 `Ch29 nativeSkin` 中性克制换肤并统一归入 `交互与工作流增强 (Beta)` 总开关（支持 `palette="host"` 礼让 `#373` 等外部主题、停用 `0 B` 零残余并更新 11 语 `?` 简介）；
   - 精准区分 `Antigravity 2.40.0` 顶部 `Scroll to Top`（`.top-4`）与底部回底按钮（`#419` / `#9`），并在 `zh-CN`/`tr`/`vi`/`pt-BR` 补齐 `"Scroll to Top"` 译文；修复全屏侧栏页签右半区与 `×` 按钮 `no-drag` 点击及固定 Dock 宽变量统一；升级会话画廊 `640px` 缩略图、缩略/原图分离防毒化与脱敏 `mediaId` 高清原图灯箱。
-- **社区 PR 收编与多点缺陷修复（`PR #413`、`PR #414`、`#412`、`#426`、`#421`、`#417`）**：
-  - 洗净合入 [PR #413](https://github.com/RMvdesi/obsidian-prism/pull/413)（`@fishrc`）并连带根治 `#412` + `#426`：将底栏模型与权限胶囊标签及菜单 `Extra High` 深度文本改为 `overflow: clip visible` + `text-box: normal`，根除 `16px` 大字号下中文及字母下伸笔画上下裁切同时保住窄屏折叠；
+- **社区 PR 收编与多点缺陷修复（`PR #413`、`PR #414`、`#412`、`#415`、`#426`、`#421`、`#417`）**：
+  - 洗净合入 [PR #413](https://github.com/RMvdesi/obsidian-prism/pull/413)（`@fishrc`）并连带根治 `#412` + `#415` + `#426`：将底栏模型与权限胶囊标签及菜单 `Extra High` 深度文本改为 `overflow: clip visible` + `text-box: normal`，根除 `16px` 大字号下中文及字母下伸笔画上下裁切同时保住窄屏折叠；
   - 洗净合入 [PR #414](https://github.com/RMvdesi/obsidian-prism/pull/414)（`@beihuNF`）：`dock-shell.js` 原地重绘保留已展开 `<details>` 折叠块，并修复 `.wp-path-fold-body` 壁纸路径框按钮挤压越界；
   - 修复 `#421`：旧宿主 `[role="dialog"]` 设置弹窗内点击打开 Prism Dock 时补齐 `stopPropagation()` 与 `0ms` 下一帧延迟打开，消除焦点争抢闪烁；
   - 修复 `#417`：在严格遵守 `Law 7b` 零读写宿主索引库的前提下，于归档筛选中跳过所属活跃运行中未归档主会话（`parentId`）的子代理 `.db`，减少宿主重启 `LoadUnsafe` 刷屏。
@@ -72,8 +72,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Acknowledgements / 社区致谢（Community Credits）
 
 - Heartfelt thanks to every community contributor and feedback reporter advancing **Obsidian Prism `v1.1.0-beta.2`** (merged PRs carry `Co-authored-by` attribution and permanent credits in [`docs/CONTRIBUTORS.md`](./docs/CONTRIBUTORS.md)):
-  - **Code Contributors (PRs)**: **[@fishrc](https://github.com/fishrc)** ([PR #413](https://github.com/RMvdesi/obsidian-prism/pull/413) / [#412](https://github.com/RMvdesi/obsidian-prism/issues/412)) and **[@beihuNF](https://github.com/beihuNF)** ([PR #414](https://github.com/RMvdesi/obsidian-prism/pull/414)).
-  - **Bug & UX Feedback**: **[@PomeloRuii](https://github.com/PomeloRuii)** (`#426`), **[@baihao2006](https://github.com/baihao2006)** (`#421`), **[@Yikai-Liao](https://github.com/Yikai-Liao)** (`#417`), and **[@agkp4ever-creator](https://github.com/agkp4ever-creator)** (`#9`).
+  - **Code Contributors (PRs)**: **[@fishrc](https://github.com/fishrc)** ([PR #413](https://github.com/RMvdesi/obsidian-prism/pull/413)) and **[@beihuNF](https://github.com/beihuNF)** ([PR #414](https://github.com/RMvdesi/obsidian-prism/pull/414)).
+  - **Bug & UX Feedback**: **[@Pasitearko](https://github.com/Pasitearko)** (`#412`), **[@Orion3754](https://github.com/Orion3754)** (`#415`), **[@PomeloRuii](https://github.com/PomeloRuii)** (`#426`), **[@baihao2006](https://github.com/baihao2006)** (`#421`), **[@Yikai-Liao](https://github.com/Yikai-Liao)** (`#417`), and **[@agkp4ever-creator](https://github.com/agkp4ever-creator)** (`#9`).
 
 ## [1.1.0-beta.1] - 2026-12-12
 

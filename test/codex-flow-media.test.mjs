@@ -611,14 +611,22 @@ test('Bug B: ensureFullBlobUrl retries register on stale token without poisoning
     assert.equal(res.items[1].code, 'path-outside-root');
   }
 
-  // 2) BARE_IMG_RE supports quoted spaces & CJK/parens without matching https://
+  // 2) BARE_IMG_RE supports quoted spaces & CJK/parens without matching https://, avoids swallowing markdown "(", and is ReDoS-safe
   {
-    const txt = 'Check "C:\\My Shots\\设计稿 (1).png", \'./assets/图 (2).webp\', /static/artifacts/cid/out(3).png, and https://example.com/skip.png';
+    const txt = 'Check "C:\\My Shots\\设计稿 (1).png", \'./assets/图 (2).webp\', /static/artifacts/cid/out(3).png, ![alt](foo/bar.png), ![hero](assets/hero(2).png), and https://example.com/skip.png';
     galleryMod.BARE_IMG_RE.lastIndex = 0;
     const matches = [];
     let m;
     while ((m = galleryMod.BARE_IMG_RE.exec(txt)) !== null) matches.push(m[0]);
-    assert.deepEqual(matches, ['C:\\My Shots\\设计稿 (1).png', './assets/图 (2).webp', '/static/artifacts/cid/out(3).png']);
+    assert.deepEqual(matches, ['C:\\My Shots\\设计稿 (1).png', './assets/图 (2).webp', '/static/artifacts/cid/out(3).png', 'foo/bar.png', 'assets/hero(2).png']);
+
+    const t0 = performance.now();
+    assert.equal(galleryMod.safeBasename('/'.repeat(50000) + 'a'), 'a');
+    for (const s of ['"' + 'a/'.repeat(12500) + 'b"', '中/'.repeat(8000) + 'b', '(/'.repeat(8000) + 'b']) {
+      galleryMod.BARE_IMG_RE.lastIndex = 0;
+      galleryMod.BARE_IMG_RE.exec(s);
+    }
+    assert.ok(performance.now() - t0 < 20, 'BARE_IMG_RE and safeBasename must run in linear time (<20ms)');
   }
 
   // 3) ensureFullBlobUrl failure does NOT poison fullBlobUrl and re-registers once; openSingle upgrades tracked node

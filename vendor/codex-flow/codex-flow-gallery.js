@@ -6,9 +6,9 @@ const G=root||(typeof globalThis!=='undefined'?globalThis:typeof window!=='undef
 if(!G)return;
 
 const PORTAL_ID='ag-prism-overlay-portal',MAX_VISIBLE_THUMBS=6,AUTO_EXPAND_RECENT_TURNS=2,THUMB_MAX_DIM=640,MAX_THUMB_PIXELS=340000,RPC_TIMEOUT_MS=5500,MAX_CACHE=128;
-const EXT='(?:png|jpe?g|webp|gif|bmp|avif|svg)',IMAGE_EXT_RE=new RegExp(`\\.${EXT}(?:$|[?#])`,'i'),SEG='[A-Za-z0-9_\\u0080-\\uFFFF().@+-]+';
-const qBr=(q)=>`(?<=${q})(?!https?:|data:|blob:)(?:[A-Za-z]:[\\\\/]|(?:\\.{1,2}|~)?\\/|[^\\s${q}<>|?*:\\r\\n]+[\\\\/])[^${q}<>|?*:\\r\\n]+\\.${EXT}(?=${q})`;
-const BARE_IMG_RE=new RegExp(`(?:${qBr('"')}|${qBr("'")}|${qBr('`')}|(?<![A-Za-z0-9_])[A-Za-z]:[\\\\/][^\\s<>"'|?*:\\r\\n]+\\.${EXT}|(?<![A-Za-z0-9_@:/.-])(?:\\.{1,2}\\/|~\\/|\\/(?![\\/\\s])|${SEG}\\/)(?:${SEG}\\/)*${SEG}\\.${EXT})(?=$|[\\s.,;:!?)\\]>"'\`])`,'gi');
+const EXT='(?:png|jpe?g|webp|gif|bmp|avif|svg)',IMAGE_EXT_RE=new RegExp(`\\.${EXT}(?:$|[?#])`,'i'),SL='A-Za-z0-9_\\u0080-\\uFFFF@+',SEG=`[${SL}-][${SL}().-]*`;
+const qBr=(q)=>`(?<=${q})(?!https?:|data:|blob:)(?:[A-Za-z]:[\\\\/]|(?:\\.{1,2}|~)?\\/|[^\\s${q}<>|?*:\\r\\n\\\\/]+[\\\\/])[^${q}<>|?*:\\r\\n]+\\.${EXT}(?=${q})`;
+const BARE_IMG_RE=new RegExp(`(?:${qBr('"')}|${qBr("'")}|${qBr('`')}|(?<![A-Za-z0-9_])[A-Za-z]:[\\\\/][^\\s<>"'|?*:\\r\\n]+\\.${EXT}|(?<![${SL}):\\/.-])(?:\\.{1,2}\\/|~\\/|\\/(?![\\/\\s])|${SEG}\\/)(?:${SEG}\\/)*${SEG}\\.${EXT})(?=$|[\\s.,;:!?)\\]>"'\`])`,'gi');
 const SVG_EXT_RE=/\.svg(?:$|[?#])/i,SVG_NS='http://www.w3.org/2000/svg',STATIC_ART_RE=/^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?\/static\/artifacts\//i;
 const NO_TR='translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s)=>s.split(':'));
 const ICONS={
@@ -27,7 +27,7 @@ const markOwned=(el)=>{if(isFn(el?.setAttribute))for(let i=0;i<NO_TR.length;i++)
 const isDirectStaticUrl=(raw)=>STATIC_ART_RE.test(St(raw||'').trim());
 
 function safeBasename(raw){
-const p=St(raw||'').split(/[?#]/)[0].replace(/\\/g,'/').replace(/\/+$/,'').split('/');
+const p=St(raw||'').split(/[?#]/)[0].split(/[\\/]+/).filter(Boolean);
 return(p[p.length-1]||'image').slice(0,96);
 }
 function normalizePathUri(raw){

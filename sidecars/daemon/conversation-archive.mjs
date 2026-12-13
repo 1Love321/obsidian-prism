@@ -599,7 +599,7 @@ function buildStorageScanReport({
   const mainMinAgeMs = safeMainMaxAgeDays * 86400000;
   const activeProtectedParentIds = new Set();
   for (const it of mainItems) {
-    if (it.running) {
+    if (it.running || it.excluded || (it.protectedMain && now - it.mtimeMs < subagentMinAgeMs)) {
       activeProtectedParentIds.add(it.id);
     }
   }
