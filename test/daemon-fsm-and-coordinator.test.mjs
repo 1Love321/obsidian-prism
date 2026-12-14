@@ -1445,10 +1445,11 @@ test('DaemonLoop: reuses live non-0 CDP port without kill/overwrite and emits de
 
       // Windows on-demand --once-relaunch-prompt dispatch when commandLineObservable=false
       const watcherSpawns = [];
+      const mockWatcherDir = path.join(tmpDir, 'watcher-bin');
       daemon.relaunchGuard._relaunchHooks = {
         ...daemon.relaunchGuard._relaunchHooks,
         platform: 'win32',
-        watcherExePath: 'C:\\Local\\obsidian-prism\\obsidian-prism-watcher.exe',
+        watcherExePath: path.join(mockWatcherDir, 'obsidian-prism-watcher.exe'),
         spawnWatcherPrompt: (exe, args, opts) => {
           watcherSpawns.push({ exe, args, opts });
           return { pid: 6161, on: () => {}, unref: () => {} };
@@ -1470,7 +1471,7 @@ test('DaemonLoop: reuses live non-0 CDP port without kill/overwrite and emits de
       assert.deepEqual(watcherSpawns[0].args, [
         '--once-relaunch-prompt',
         '--dir',
-        'C:\\Local\\obsidian-prism',
+        mockWatcherDir,
         '--plugin-dir',
         path.resolve(tmpDir),
       ]);
