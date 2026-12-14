@@ -90,6 +90,7 @@ namespace AgyClaudeStyle.Watcher
         private const uint CreateBreakawayFromJob = 0x01000000u;
         private const uint CreateNewProcessGroup = 0x00000200u;
         private const uint CreateNoWindow = 0x08000000u;
+        private const uint WaitTimeout = 0x00000102u;
         private const int ErrorAccessDenied = 5;
         private const int OneShotWatchdogMs = 210000;
         private const int MaxTaskFileBytes = 1024 * 1024;
@@ -151,6 +152,10 @@ namespace AgyClaudeStyle.Watcher
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool CreateProcessW(string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref StartupInfo lpStartupInfo, out ProcessInformation lpProcessInformation);
         [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+        [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr hObject);
 
         private static readonly object LogLock = new object();
@@ -186,9 +191,10 @@ namespace AgyClaudeStyle.Watcher
             catch { return false; }
         }
 
-        private static bool TryRelaunchViaBreakawayCreateProcess(string selfExe, string arguments, string workDir, out int lastErr)
+        private static bool TryRelaunchViaBreakawayCreateProcess(string selfExe, string arguments, string workDir, out int lastErr, out bool childStillInJob)
         {
             lastErr = 0;
+            childStillInJob = false;
             if (string.IsNullOrEmpty(selfExe) || !File.Exists(selfExe) || CdpHelper.IsUnsafeReparsePoint(selfExe)) return false;
             StartupInfo si = new StartupInfo();
             si.cb = Marshal.SizeOf(typeof(StartupInfo));
@@ -197,9 +203,25 @@ namespace AgyClaudeStyle.Watcher
             string safeWork = !string.IsNullOrEmpty(workDir) ? workDir : (Path.GetDirectoryName(selfExe) ?? "");
             bool ok = CreateProcessW(selfExe, cmdLine, IntPtr.Zero, IntPtr.Zero, false, CreateBreakawayFromJob | CreateNewProcessGroup | CreateNoWindow, IntPtr.Zero, safeWork, ref si, out pi);
             if (!ok) { lastErr = Marshal.GetLastWin32Error(); return false; }
-            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
-            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
-            return true;
+            try
+            {
+                // Detect nested-job partial breakaway where child starts and immediately fails closed with exit code 2.
+                if (pi.hProcess != IntPtr.Zero && WaitForSingleObject(pi.hProcess, 1500) != WaitTimeout)
+                {
+                    uint childExit = 0;
+                    if (GetExitCodeProcess(pi.hProcess, out childExit) && childExit == 2)
+                    {
+                        childStillInJob = true;
+                        return false;
+                    }
+                }
+                return true;
+            }
+            finally
+            {
+                if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+                if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            }
         }
 
         private static string QuoteArgStrict(string value)
@@ -353,17 +375,22 @@ namespace AgyClaudeStyle.Watcher
             string childArgs = sb.ToString();
             string safeWork = !string.IsNullOrEmpty(workDir) ? workDir : Path.GetDirectoryName(selfExe);
             int winErr;
-            if (TryRelaunchViaBreakawayCreateProcess(selfExe, childArgs, safeWork, out winErr))
+            bool childStillInJob;
+            if (TryRelaunchViaBreakawayCreateProcess(selfExe, childArgs, safeWork, out winErr, out childStillInJob))
             {
                 Log("[escape] Level 1 CreateProcessW(CREATE_BREAKAWAY_FROM_JOB) succeeded; delegating to --escaped child");
                 return true;
             }
-            if (winErr == ErrorAccessDenied && TryRelaunchViaExplorerDesktopShell(selfExe, childArgs, safeWork))
+            if (winErr == ErrorAccessDenied || childStillInJob)
             {
-                Log("[escape] Level 2 desktop shell delegation succeeded (err=5 fallback); delegating to --escaped child");
-                return true;
+                if (childStillInJob && !string.IsNullOrEmpty(outFile)) { try { if (File.Exists(outFile)) File.Delete(outFile); } catch { } }
+                if (TryRelaunchViaExplorerDesktopShell(selfExe, childArgs, safeWork))
+                {
+                    Log("[escape] Level 2 desktop shell delegation succeeded (" + (childStillInJob ? "nested-job" : "err=5") + " fallback); delegating to --escaped child");
+                    return true;
+                }
             }
-            Log("[escape] Refusing one-shot execution: failed to escape KILL_ON_JOB_CLOSE Job Object (CreateProcessW err=" + winErr + ")");
+            Log("[escape] Refusing one-shot execution: failed to escape KILL_ON_JOB_CLOSE Job Object (CreateProcessW err=" + winErr + ", childStillInJob=" + childStillInJob + ")");
             return false;
         }
 
