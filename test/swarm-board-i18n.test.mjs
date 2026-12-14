@@ -418,7 +418,7 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'off', language: 'zh-CN' }), false);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'en' }), false);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'ja' }), false);
-  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-TW' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-TW' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-CN' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'tr' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'zh-CN' }), true);

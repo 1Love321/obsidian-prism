@@ -5671,3 +5671,49 @@ test('Slice 3 P4 + B3: dock-specimen avoids sync write-then-read thrash on drawe
   assert.equal(shellJs.includes('#669DF6'), false, 'B3: dock-shell.js must remove hardcoded #669DF6 focus fallback');
   assert.ok(shellJs.includes('var(--accent,var(--ag-prism-accent,currentColor))'), 'B3: dock-shell.js must use neutral/host focus token');
 });
+
+test('Issue #429: Dock System tab enables hostLocalization control for zh-TW (explicit and auto+zh-HK/zh-Hant)', () => {
+  for (const caseSpec of [
+    { cfgLang: 'zh-TW', navLang: 'en-US', withBridges: true },
+    { cfgLang: 'auto', navLang: 'zh-HK', withBridges: true },
+    { cfgLang: 'zh-TW', navLang: 'en-US', withBridges: false },
+    { cfgLang: 'auto', navLang: 'zh-Hant-TW', withBridges: false },
+  ]) {
+    const { doc } = createSettingsMiniDom();
+    const sandbox = {
+      document: doc,
+      console,
+      setTimeout,
+      clearTimeout,
+      navigator: { language: caseSpec.navLang, languages: [caseSpec.navLang] },
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const ctxVm = vm.createContext(sandbox);
+    for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v3-cjk.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+      vm.runInContext(fs.readFileSync(path.join(DOCK_DIR, f), 'utf8'), ctxVm);
+    }
+    const host = doc.createElement('div');
+    const st = { lang: 'zh-TW', activeSubtab: 'general', config: { language: caseSpec.cfgLang, hostLocalization: 'auto' } };
+    const b = sandbox.__agPrismDockBridges;
+    sandbox.__agPrismDockModules.system.render(host, {
+      doc,
+      win: sandbox,
+      lang: 'zh-TW',
+      uiKit: sandbox.__agPrismDockUiKit,
+      bridges: caseSpec.withBridges ? b : { ...b, normalizeLang: undefined },
+      store: sandbox.__agPrismDockStore,
+      el: b.createEl(doc),
+      t: b.createTranslator(st, { doc, win: sandbox }),
+      state: st,
+      toast: () => {},
+      showHumanError: () => {},
+      patchConfig: async (p) => { Object.assign(st.config, p); return { ok: true }; },
+      callDock: async () => ({ ok: true, snapshots: [] }),
+      callRepo: async () => ({ ok: true }),
+    });
+    const hlSeg = host.querySelector('[data-dock-setting="hostLocalization"]');
+    assert.ok(hlSeg, 'hostLocalization segment must render');
+    assert.notEqual(hlSeg.getAttribute('aria-disabled'), 'true', `hostLocalization must be enabled for ${JSON.stringify(caseSpec)}`);
+  }
+});
