@@ -7,11 +7,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createProxyFetch, redactProxySecrets } from './proxy-fetch.mjs';
+import { stageAndSpawnLinuxUpgrade } from '../../src/daemon/linux-release-updater.mjs';
 
 export const GITHUB_REPO = 'RMvdesi/obsidian-prism';
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const RELEASES_LIST_API = `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=15`;
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
+const isSilent = (p) => p === 'win32' || p === 'linux';
 
 export function normalizeUpdateChannel(raw) {
   return raw === 'beta' ? 'beta' : 'stable';
@@ -337,9 +339,10 @@ export class UpdateService {
           : this.platform === 'linux'
             ? linuxAsset
             : null;
-    const mode = this.platform === 'win32' ? 'installer' : 'manual';
-    const hotReloadCapable = this.platform === 'win32';
-    const manualRequired = this.platform !== 'win32';
+    const s = isSilent(this.platform);
+    const mode = s ? 'installer' : 'manual';
+    const hotReloadCapable = s;
+    const manualRequired = !s;
 
     let assetDigestSha256 = null;
     const m = DIGEST_SHA256_RE.exec(String(targetAsset?.digest || '').trim());
@@ -423,6 +426,7 @@ export class UpdateService {
         lastError: this._lastError,
       };
     }
+    const s = isSilent(this.platform);
     return {
       ok: true,
       channel: this.channel,
@@ -431,9 +435,9 @@ export class UpdateService {
       latestVersion: this.currentVersion,
       latestTag: null,
       hasUpdate: false,
-      mode: this.platform === 'win32' ? 'installer' : 'manual',
-      hotReloadCapable: this.platform === 'win32',
-      manualRequired: this.platform !== 'win32',
+      mode: s ? 'installer' : 'manual',
+      hotReloadCapable: s,
+      manualRequired: !s,
       releaseUrl: RELEASES_PAGE_URL,
       downloadUrl: null,
       checkedAt: null,
@@ -443,6 +447,7 @@ export class UpdateService {
   }
 
   _recordNoUpdate(targetChannel, checkedAt, manual, extra = null) {
+    const s = isSilent(this.platform);
     const res = {
       ok: true,
       channel: targetChannel,
@@ -452,9 +457,9 @@ export class UpdateService {
       latestTag: null,
       hasUpdate: false,
       ...(extra || {}),
-      mode: this.platform === 'win32' ? 'installer' : 'manual',
-      hotReloadCapable: this.platform === 'win32',
-      manualRequired: this.platform !== 'win32',
+      mode: s ? 'installer' : 'manual',
+      hotReloadCapable: s,
+      manualRequired: !s,
       releaseUrl: RELEASES_PAGE_URL,
       downloadUrl: null,
       checkedAt,
@@ -668,7 +673,7 @@ export class UpdateService {
           this._failedAutoTags.delete(latestTag);
         }
 
-        if (this.platform !== 'win32') {
+        if (!isSilent(this.platform)) {
           return {
             ok: true,
             channel: this.channel,
@@ -722,34 +727,28 @@ export class UpdateService {
           throw new Error('refused_symlink_tmpdir');
         }
 
-        const exePath = path.join(tmpDir, 'obsidian-prism-installer.exe');
-        const fd = fs.openSync(exePath, 'wx', 0o700);
-        try {
-          fs.writeFileSync(fd, buf);
-        } finally {
-          fs.closeSync(fd);
-        }
+        if (this.platform === 'linux') {
+          stageAndSpawnLinuxUpgrade({ buf, tmpDir, lstatSyncFn: this.lstatSyncFn, spawnFn: this.spawnFn });
+        } else {
+          const exePath = path.join(tmpDir, 'obsidian-prism-installer.exe');
+          const fd = fs.openSync(exePath, 'wx', 0o700);
+          try { fs.writeFileSync(fd, buf); } finally { fs.closeSync(fd); }
 
-        const exeStat = this.lstatSyncFn(exePath);
-        if (!exeStat || (typeof exeStat.isSymbolicLink === 'function' && exeStat.isSymbolicLink()) || (typeof exeStat.isFile === 'function' && !exeStat.isFile())) {
-          throw new Error('refused_symlink_installer');
-        }
-        if (exeStat.size > this.maxAssetBytes) {
-          throw new Error('asset_too_large');
-        }
+          const exeStat = this.lstatSyncFn(exePath);
+          if (!exeStat || (typeof exeStat.isSymbolicLink === 'function' && exeStat.isSymbolicLink()) || (typeof exeStat.isFile === 'function' && !exeStat.isFile())) {
+            throw new Error('refused_symlink_installer');
+          }
+          if (exeStat.size > this.maxAssetBytes) throw new Error('asset_too_large');
 
-        const spawnCwd =
-          this.platform === 'win32'
-            ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
-            : path.dirname(exePath);
-        const child = this.spawnFn(exePath, ['--install', '--silent', '--no-relaunch-prompt'], {
-          detached: true,
-          cwd: spawnCwd,
-          stdio: 'ignore',
-          windowsHide: true,
-        });
-        child?.on?.('error', () => {});
-        child?.unref?.();
+          const child = this.spawnFn(exePath, ['--install', '--silent', '--no-relaunch-prompt'], {
+            detached: true,
+            cwd: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'),
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+          child?.on?.('error', () => {});
+          child?.unref?.();
+        }
 
         if (latestTag) this._failedAutoTags.delete(latestTag);
         this._lastError = null;
