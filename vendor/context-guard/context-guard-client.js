@@ -62,11 +62,12 @@ const isStreaming=(cvArg=null)=>Boolean(SH.isStreamingHelper(doc,cvArg||findConv
 const hasPendingApproval=(snap=null,cvArg=null)=>Boolean(snap?.pendingApproval===true||options.hasPendingApproval?.()||SH.hasPendingApprovalHelper(doc,cvArg||findConvView()));
 const findComposer=(cvArg=null,fresh=false)=>SH.findComposerHelper(doc,cvArg||findConvView(fresh),domCache,fresh)||null;
 const readDraft=(cvArg=null,fresh=false)=>SH.readEditorText?.(findComposer(cvArg,fresh))||'';
-const getSess=(cid)=>{const key=cid||'default-session';let sess=sessionState.get(key);if(!sess){sess={autoSentAtPct:null,lastAutoSentAtMs:0,lastCompactedCount:0,lowDropStreak:0};sessionState.set(key,sess)}return sess};
+const getSess=(cid)=>{const key=cid||'default-session';let sess=sessionState.get(key);if(!sess){sess={autoSentAtPct:null,lastAutoSentAtMs:0,lastCompactedCount:0,lowDropStreak:0,lastNoticeCount:0,lastNativeCompactAtMs:0,nativeCompactedBaselinePct:null,lastSeenPct:null,noticeJitterAtMs:0,seenInit:false};sessionState.set(key,sess)}return sess};
 const getSafetyBlocker=(snap=null,opts={})=>{
 const ds=opts.preDs||SH.readDraftState?.(opts.editor||findComposer(opts.pane),opts.pane||findConvView())||{text:readDraft(opts.pane),attachment:false,voice:false,queued:false};
 if(snap?.draft!==undefined?Boolean(String(snap.draft).trim()):(ds.text.length>0&&!(opts.allowCompactText&&ds.text===COMPACT_CMD)))return 'draft-present';
 if(opts.prePendingApproval!==undefined?Boolean(opts.prePendingApproval):hasPendingApproval(snap,opts.pane))return 'pending-approval';
+if(SH.detectHostCompacting?.(doc,opts.pane||findConvView()))return 'host-compacting';
 if(snap?.streaming!==undefined?Boolean(snap.streaming):(opts.preStreaming!==undefined?Boolean(opts.preStreaming):isStreaming(opts.pane)))return 'streaming';
 if(snap?.draft===undefined&&(ds.attachment||ds.voice||ds.queued))return 'composer-busy';
 return composing||(lastUserInputAtMs>0&&nowFn()-lastUserInputAtMs<(IA.USER_INTENT_MS||1500))?'composer-busy':'';
@@ -194,7 +195,7 @@ if(!UI.measureAnchor||!win?.requestAnimationFrame||anchorRaf)return;
 let ran=false;const id=win.requestAnimationFrame(()=>{ran=true;anchorRaf=0;if(destroyed)return;const anchor=UI.measureAnchor(doc,()=>findConvView(),SH.isNodeVisible,SH.inSidePanel);if(!anchor)return;const gap=IA.GAP_PX||8;if(uiState.pillEl)UI.applyAnchor?.(uiState.pillEl,anchor,gap);if(uiState.drawerEl&&drawerOpen)UI.applyAnchor?.(uiState.drawerEl,anchor,gap,true)});
 if(!ran)anchorRaf=id;
 };
-const closeBriefDrawer=()=>{drawerOpen=false;drawerState=null;if(uiState.drawerEl)safe(()=>uiState.drawerEl.remove());uiState.drawerEl=uiState.drawerSlots=uiState.drawerTaEl=uiState.drawerInEl=uiState.drawerCntEl=null};
+const closeBriefDrawer=()=>{drawerOpen=false;drawerState=null;if(uiState.drawerEl){safe(()=>uiState.drawerEl.remove());if(UI.syncRim)UI.syncRim(win,doc);else safe(()=>win?.__agPrismRimSync?.())}uiState.drawerEl=uiState.drawerSlots=uiState.drawerTaEl=uiState.drawerInEl=uiState.drawerCntEl=null};
 const openBriefDrawer=(focus='')=>{
 if(isOff()||!UI.renderBriefDrawer)return fail('unavailable');
 closeBriefDrawer();drawerState={sections:{goal:true,decisions:true,files:true,next:true},focus:String(focus||''),edited:false};drawerOpen=true;
@@ -270,17 +271,49 @@ if(!snap||snap.cidMismatch||snap.verifiedCid!==true||!Number.isFinite(snap.usedP
 if(!snap.cascadeId||!postCid.cid||snap.cascadeId!==postCid.cid||(convView&&postCv&&postCv!==convView)||snap.navEpoch!==navEpoch){lastSnapshot=null;blockedReason='';stopCountdown();return null}
 const prevCid=lastSnapshot?.cascadeId||'';lastSnapshot=snap;if(prevCid&&snap.cascadeId!==prevCid){releaseShield();stopCountdown()}
 if(cfg.threshold==='off'){blockedReason='';stopCountdown();if(pillState?.state!=='fallback')clearPill();return snap}
-const th=Number(cfg.threshold),sess=getSess(snap.cascadeId),isLow=snap.usedPct<=th-10;sess.lowDropStreak=isLow?sess.lowDropStreak+1:0;
-if(snap.compactedCount>sess.lastCompactedCount||(isLow&&sess.lowDropStreak>=2)){sess.lastCompactedCount=Math.max(sess.lastCompactedCount,snap.compactedCount);sess.autoSentAtPct=null;sess.lowDropStreak=0;canceledSessions.delete(snap.cascadeId);snoozedSessions.delete(snap.cascadeId)}
-if(pillState?.state==='compacting'){if(!checkVerifySample(snap))renderPill();return snap}
+const th=Number(cfg.threshold),sess=getSess(snap.cascadeId),nowMs=nowFn(),curNoticeCount=SH.noticeCount?.(postCv,doc)||0;
+if(!sess.seenInit){sess.seenInit=true;sess.lastCompactedCount=Math.max(sess.lastCompactedCount,snap.compactedCount);sess.lastNoticeCount=curNoticeCount;sess.lastSeenPct=snap.usedPct}
+const prevSeenPct=sess.lastSeenPct,isLow=snap.usedPct<=th-10;sess.lowDropStreak=isLow?sess.lowDropStreak+1:0;
+if(pillState?.state==='compacting'){
+sess.lastCompactedCount=Math.max(sess.lastCompactedCount,snap.compactedCount);sess.lastNoticeCount=Math.max(sess.lastNoticeCount,curNoticeCount);sess.lastSeenPct=snap.usedPct;
+if(isLow&&sess.lowDropStreak>=2){sess.autoSentAtPct=null;sess.lowDropStreak=0;canceledSessions.delete(snap.cascadeId);snoozedSessions.delete(snap.cascadeId)}
+if(!checkVerifySample(snap))renderPill();return snap;
+}
 if(pillState?.state==='result'||(activeCompactTx&&!activeCompactTx.done))return snap;
-const blocker=getSafetyBlocker(snap,{preDs,preStreaming:streaming,prePendingApproval:pendingApproval,pane:postCv});
-if(blocker){blockedReason=blocker;stopCountdown();if(cfg.mode==='auto'&&snap.usedPct>=th&&!pillState)setPill('queued');return snap}
-blockedReason='';const snoozeUntil=snoozedSessions.get(snap.cascadeId)||0;
-if(snoozeUntil&&nowFn()<snoozeUntil){stopCountdown();if(!pillState)setPill('snoozed');return snap}
-if(snoozeUntil&&nowFn()>=snoozeUntil)snoozedSessions.delete(snap.cascadeId);
-if(snap.usedPct<th||sess.autoSentAtPct!==null||Boolean(sess.lastAutoSentAtMs&&nowFn()-sess.lastAutoSentAtMs<AUTO_SEND_COOLDOWN_MS)||canceledSessions.has(snap.cascadeId)){
-stopCountdown();if(snap.usedPct<th&&pillState&&pillState.state!=='fallback'&&pillState.state!=='compacting'&&pillState.state!=='result')clearPill();return snap;
+const countUp=snap.compactedCount>sess.lastCompactedCount;
+const noticeDrop=curNoticeCount>sess.lastNoticeCount&&prevSeenPct!==null&&snap.usedPct<prevSeenPct;
+if(countUp||noticeDrop){
+const hadPending=Boolean(cdState||pillState?.state==='queued'||pillState?.state==='notify');
+sess.lastCompactedCount=Math.max(sess.lastCompactedCount,snap.compactedCount);
+sess.lastNoticeCount=Math.max(sess.lastNoticeCount,curNoticeCount);
+sess.noticeJitterAtMs=0;sess.lastNativeCompactAtMs=nowMs;sess.nativeCompactedBaselinePct=snap.usedPct;
+sess.autoSentAtPct=null;sess.lowDropStreak=0;canceledSessions.delete(snap.cascadeId);snoozedSessions.delete(snap.cascadeId);
+blockedReason='';stopCountdown();sess.lastSeenPct=snap.usedPct;
+if(hadPending&&Number.isFinite(prevSeenPct)&&prevSeenPct-snap.usedPct>=5){toResult(prevSeenPct,snap.usedPct);return snap}
+if(snap.usedPct<th||cfg.mode==='auto'){clearPill();return snap}
+}
+let noticeJitter=false;
+if(curNoticeCount>sess.lastNoticeCount){
+if(!sess.noticeJitterAtMs)sess.noticeJitterAtMs=nowMs;
+if(nowMs-sess.noticeJitterAtMs<8000)noticeJitter=true;
+else{sess.lastNoticeCount=curNoticeCount;sess.noticeJitterAtMs=0}
+}else sess.noticeJitterAtMs=0;
+sess.lastSeenPct=snap.usedPct;
+if(isLow&&sess.lowDropStreak>=2){sess.autoSentAtPct=null;sess.lowDropStreak=0;canceledSessions.delete(snap.cascadeId);snoozedSessions.delete(snap.cascadeId)}
+const nativeCooldown=Boolean(sess.lastNativeCompactAtMs&&nowMs-sess.lastNativeCompactAtMs<AUTO_SEND_COOLDOWN_MS);
+const nativeBaselineHold=sess.nativeCompactedBaselinePct!==null&&snap.usedPct<sess.nativeCompactedBaselinePct+5;
+if(!nativeCooldown&&!nativeBaselineHold&&sess.nativeCompactedBaselinePct!==null)sess.nativeCompactedBaselinePct=null;
+const nativeGuard=nativeCooldown||nativeBaselineHold;
+const clearAutoPill=()=>{if(pillState&&pillState.state!=='fallback'&&pillState.state!=='compacting'&&pillState.state!=='result')clearPill()};
+const blocker=getSafetyBlocker(snap,{preDs,preStreaming:streaming,prePendingApproval:pendingApproval,pane:postCv})||(noticeJitter?'host-compacting':'');
+if(blocker){blockedReason=blocker;stopCountdown();if(cfg.mode==='auto'&&nativeGuard)clearAutoPill();else if(cfg.mode==='auto'&&snap.usedPct>=th&&!pillState)setPill('queued');return snap}
+blockedReason='';
+if(cfg.mode==='auto'&&nativeGuard){stopCountdown();clearAutoPill();return snap}
+const snoozeUntil=snoozedSessions.get(snap.cascadeId)||0;
+if(snoozeUntil&&nowMs<snoozeUntil){stopCountdown();if(!pillState)setPill('snoozed');return snap}
+if(snoozeUntil&&nowMs>=snoozeUntil)snoozedSessions.delete(snap.cascadeId);
+if(snap.usedPct<th||sess.autoSentAtPct!==null||Boolean(sess.lastAutoSentAtMs&&nowMs-sess.lastAutoSentAtMs<AUTO_SEND_COOLDOWN_MS)||canceledSessions.has(snap.cascadeId)){
+stopCountdown();if(snap.usedPct<th)clearAutoPill();return snap;
 }
 if(cfg.mode!=='auto'){stopCountdown();if(!pillState||pillState.state==='queued'||pillState.state==='snoozed')setPill('notify');return snap}
 if(!pillState||pillState.state==='notify'||pillState.state==='snoozed'||pillState.state==='off')setPill('queued');
@@ -328,7 +361,7 @@ if(next.motionLevel!==undefined)cfg.motionLevel=String(next.motionLevel||'ultra'
 safe(applyReducedAttr);if(!cfg.enabled){teardown();clearPill();return}renderCardSection();subDomBus();startPoll();renderPill();if(options.autoPoll!==false)void evaluateNow();
 };
 const destroy=()=>{
-if(destroyed)return;destroyed=true;teardown();clearPill();UI.cleanupCg?.(doc,uiState);safe(()=>doc?.documentElement?.removeAttribute?.('data-cg-reduced'));
+if(destroyed)return;destroyed=true;teardown();clearPill();UI.cleanupCg?.(doc,uiState,win);safe(()=>doc?.documentElement?.removeAttribute?.('data-cg-reduced'));
 while(listeners.length)safe(()=>listeners.pop()());sessionState.clear();canceledSessions.clear();snoozedSessions.clear();
 safe(()=>{if(win&&win[OWNER_KEY]===OWNER_TAG)delete win[OWNER_KEY]});
 };

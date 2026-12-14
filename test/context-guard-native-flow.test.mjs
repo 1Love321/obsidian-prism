@@ -346,3 +346,48 @@ test('Scenario 12: persistMode sync, legacy confirm->notify, off no-pill & resiz
  await run(c);eq(st(c),'');eq(e.q(PILL_SEL),null);
  c.sync({compactThreshold:'80'});await run(c);await flush();eq(st(c),'notify');const b0=rafs;rz.forEach((f)=>f());await flush();ok(rafs>b0);c.destroy();eq(rz.length,0);
 });
+
+test('Scenario 13: mascot aria-hidden, body mount, z-index & rim sync',async()=>{
+ const e=createEnv(),pt=e.mk('div',{id:'ag-prism-overlay-portal'},e.doc.body),sr=(n,l,t,r,b)=>{n.getBoundingClientRect=()=>({left:l,top:t,right:r,bottom:b,width:r-l,height:b-t});};
+ sr(e.box,120,560,680,630);let rs=0;e.win.__agPrismRimSync=()=>{rs+=1;};
+ const sg=e.mk('div',{class:'ag-cs-dual-stage','aria-hidden':'true'},e.cv),ac=e.mk('div',{class:'ag-v2-mascot-actor'},sg),pl=e.mk('div',{class:'ag-v2-mini-pile'},sg);
+ sr(sg,140,495,500,555);sr(ac,150,485,246,555);sr(pl,160,470,220,502);pl.style.display='none';
+ const ma=()=>e.ui.measureAnchor(e.doc,()=>e.cv,e.shield.isNodeVisible,e.shield.inSidePanel),at=(n)=>{for(const[k,v]of[['data-ag-owned','1'],['data-ag-cs-prism-box','1'],['data-ag-cs-prism-reflect','bottom']])eq(ga(n,k),v);};
+ eq(ma().top,485);pl.style.display='flex';eq(ma().top,470);
+ for(const[a,tv]of[[{class:'agy-scroll-bottom'},460],[{'data-ag-cs-top-toolbar':'1'},445],[{'data-testid':'side-question-card'},430]]){const n=e.mk('div',a,e.cv);sr(n,160,tv,480,520);eq(ma().top,tv);n.remove();}
+ const c=e.mkCtrl({mode:'notify',compactThreshold:'80',getContextSnapshot:snapFn(0.88)});await run(c);await flush();
+ const p=e.pill('notify');ok(p);eq(p.parentNode,e.doc.body);eq(e.q(PILL_SEL,pt),null);at(p);ok(rs>0);
+ const s1=rs;eq(e.ui.applyAnchor(p,ma(),8),true);await flush();ok(rs>s1);
+ const py=/translate3d\(\d+px,(\d+)px,0\)/.exec(p.style.transform||'');ok(py&&+py[1]+p.offsetHeight<=462);
+ has(e.ui.BANNER_CSS,'z-index:42','z-index:45',':not([data-ag-cs-prism-cv="1"])::after','.ag-cs-prism-rim-cv');noHas(e.ui.BANNER_CSS,'2147481999','2147482001');
+ const s2=rs;eq(c.openBriefDrawer().ok,true);await flush();const d=e.q(DRW_SEL);eq(d.parentNode,e.doc.body);at(d);ok(rs>s2);
+ const s3=rs;e.ev(e.doc,'keydown',{key:'Escape'});await flush();ok(rs>s3);
+ const s4=rs;c.destroy();await flush();ok(rs>s4);
+});
+
+test('Scenario 14: native mid-run host compaction Cases A/B/C',(t)=>withTimers(t,async()=>{
+ const mk=(f,cc=[])=>({conversationId:CID_1,compactedAtStepIndices:cc,speed:{context:{usedFraction:f}}});
+ const sp=(f)=>{let n=0,m=mk(f);const e=createEnv(),c=e.mkCtrl({compactThreshold:'80',performanceMode:'performance',onSubmitCompact:()=>{n+=1;}});setBridge(e,()=>m);return{e,c,n:()=>n,set:(nf,cc)=>{m=mk(nf,cc);}};};
+ await sub(t,'14.1 Case A',async()=>{
+  const x=sp(0.84),sb=x.e.tid('button','cancel-button');await run(x.c);eq(st(x.c),'queued');eq(x.n(),0);
+  x.set(0.32,[3]);await run(x.c);eq(st(x.c),'result');const rp=x.e.pill('result');has(x.e.q('.ag-pcg-pill-msg',rp).textContent,'84%','32%');has(x.e.q('.ag-pcg-tag',rp).textContent,'52%');
+  t.mock.timers.tick(5200);eq(st(x.c),'');eq(x.n(),0);sb.remove();x.c.destroy();
+ });
+ await sub(t,'14.2 Case B',async()=>{
+  const x=sp(0.92),sb=x.e.tid('button','cancel-button');await run(x.c);eq(st(x.c),'queued');
+  x.set(0.82,[5]);await run(x.c);eq(st(x.c),'result');t.mock.timers.tick(5200);eq(st(x.c),'');sb.remove();
+  await run(x.c);eq(st(x.c),'');eq(dbg(x.c).countdownActive,false);eq(x.n(),0);
+  t.mock.timers.tick(125000);x.set(0.84,[5]);await run(x.c);eq(dbg(x.c).countdownActive,false);eq(x.n(),0);
+  x.set(0.87,[5]);await run(x.c);eq(dbg(x.c).countdownActive,true);x.c.destroy();
+  const y=sp(0.92),sb2=y.e.tid('button','cancel-button');await run(y.c);y.set(0.82,[5]);await run(y.c);t.mock.timers.tick(5200);sb2.remove();
+  await run(y.c);eq(dbg(y.c).countdownActive,false);eq(y.c.retryCompact().ok,true);eq(y.n(),1);y.c.destroy();
+ });
+ await sub(t,'14.3 Case C',async()=>{
+  const x=sp(0.86),cm=x.e.mk('div',{'data-compacting':'true'},x.e.cv,'');await run(x.c);
+  eq(dbg(x.c).blockedReason,'host-compacting');eq(dbg(x.c).countdownActive,false);eq(x.n(),0);
+  cm.remove();x.e.tid('div','cleared-step-notice');await run(x.c);
+  eq(dbg(x.c).blockedReason,'host-compacting');eq(dbg(x.c).countdownActive,false);eq(x.n(),0);
+  x.set(0.32);await run(x.c);eq(dbg(x.c).blockedReason,'');eq(dbg(x.c).countdownActive,false);eq(x.n(),0);
+  t.mock.timers.tick(5200);eq(st(x.c),'');x.c.destroy();
+ });
+}));

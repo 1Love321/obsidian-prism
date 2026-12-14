@@ -199,7 +199,7 @@ const inBox=(sc)=>{if(!sc)return null;for(const box of qa(sc,S.COMPOSER))if(ok(b
 const found=(cvArg?inBox(cvArg):null)||inBox(doc)||qa(cvArg||doc,S.EDITOR).find((el)=>ok(el)&&el.closest?.(S.COMPOSER+',[data-testid="composer-editor"]'))||null;
 if(domCache)domCache.ed=found;return found;
 }
-const detectHostCompacting=(doc,sc)=>qa(sc||findConvView(doc)||doc,'[data-testid*="compact"],[data-compacting="true"]').some((el)=>!inSidePanel(el)&&isNodeVisible(el)&&/compact/i.test(String(el.textContent||'')));
+const detectHostCompacting=(doc,sc)=>qa(sc||findConvView(doc)||doc,'[data-testid*="compact"],[data-compacting="true"]').some((el)=>!inSidePanel(el)&&isNodeVisible(el)&&(ga(el,'data-compacting')==='true'||/compact/i.test(String(el.textContent||''))));
 function readFiberSlot(rootFiber){
 for(let fb=rootFiber,hops=0;fb&&hops<24;fb=fb.return,hops++){
 const pr=fb.memoizedProps,val=pr?.cascadeId||pr?.conversationId||pr?.activeConversationId;
