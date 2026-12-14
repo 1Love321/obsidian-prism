@@ -5,6 +5,72 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 本项目遵循语义化版本（SemVer）规范，记录各正式版本的新增功能、架构变更、安全加固与缺陷修复。
 
+## [1.1.0-beta.4] - 2026-12-14
+
+> **Obsidian Prism `v1.1.0-beta.4` (Preview)** delivers **Complete Windows `watcher.exe` De-Residency & One-Shot Job-Escape Architecture (`0` background watcher process, dual-stage nested-job escape, and on-demand bare-host relaunch prompt)**, **Coalesced Live Usage Telemetry Writeback & Home Studio All/Billable Toggle (`#438`, `#422`)**, **Complete `zh-TW` Localization Packs, Slash/Popup Debounce & `Extra High` Descender Fix (`#429`)**, **`updateChannel` Beta Self-Update Propagation & Hardened Linux `.tar.gz` Updater (`PR #354`)**, and **OpenCode Session Header Forwarding (`#439`, `PR #440`)**.
+>
+> **Obsidian Prism `v1.1.0-beta.4`（预览版）**带来：**Windows `watcher.exe` 彻底去常驻化与一次性脱离宿主 Job Object 架构（零常驻进程、双级嵌套 Job 脱离与裸启宿主按需弹窗重启）**、**实时用量遥测防污染聚合回写与 Home Studio 全部/计费切换开关（`#438`、`#422`）**、**完整繁体中文 `zh-TW` 词库包、斜杠指令/浮窗防抖及 `Extra High` 字体下伸笔画防裁切（`#429`）**、**`updateChannel` Beta 检查通道透传与加固版 Linux `.tar.gz` 自更新器（`PR #354`）**，以及 **OpenCode 会话请求头透传（`#439`、`PR #440`）**。
+>
+> *3D Periodic Table Console attribution: optional `periodic-keyboard-3d` DLC assets build upon [RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console) under GPL-3.0.*
+
+### Upgrade & Installation Notes / 升级与安装温馨提示
+
+- **Beta Upgrade Safety**: Upgrading from `v1.0.9` or `v1.1.0-beta.1/2/3` preserves `config.json`, `custom.css`, `wallpapers/`, `project-partitions.json`, `composer-drafts`, DLC packs, and telemetry ledgers losslessly. Modules still under active iteration (`Interaction & Workflow Suite`, `Context Guard`, and `Mascot`) carry **`Beta`** badges in Prism Dock.
+  - **Beta 升级保护**：从 `v1.0.9` 或 `v1.1.0-beta.1/2/3` 覆盖升级时，配置、样式、壁纸、分区、草稿、DLC 与遥测账本 100% 无损保留；三大持续打磨模块均已标识 **`Beta`**。
+- **Git Source / CLI**: Run `git pull --ff-only` (or **Prism Dock → System → Sync**) and restart Antigravity once, or deploy binary-free via `npm run install:plugin` (Node.js >= 22).
+  - **Git 源码 / CLI 安装**：执行 `git pull --ff-only`（或在 **Prism Dock → 系统 → 同步**）后重启一次 Antigravity，或使用 `npm run install:plugin` 免二进制部署（需 Node.js >= 22）。
+
+---
+
+### English Summary
+
+#### Windows Watcher De-Residency, One-Shot Job Escape & Linux/Host Updates
+- **Zero-Residency Windows Watcher (`obsidian-prism-watcher.exe`)**:
+  - Eliminated the Windows Login Startup shortcut (`Startup\Obsidian-Prism.lnk`) and persistent background `--watch` daemon; Windows installation now leaves **`0` running watcher processes** and operates strictly on demand.
+  - Replaced resident polling with three hardened one-shot helpers: `--once-archive` (210s hard watchdog, 180s archive execution), `--once-relaunch`, and `--once-relaunch-prompt` (preserving bare-launch Antigravity detection when CDP is disabled).
+  - Implemented dual-stage Windows Job Object escape (`CreateProcessW` with `CREATE_BREAKAWAY_FROM_JOB` detecting partial nested-job `exit 2`, escalating automatically to Explorer `SWC_DESKTOP` COM `ShellExecute`) with **bidirectional fail-closed verification** and `watch.log` diagnostics across `--once-*` runs; `relaunch-helper.cjs` also fails closed with `WATCHER_REQUIRED_WIN32_SIDECAR` when invoked inside a host Job Object without a usable `watcher.exe`.
+- **Hardened Linux `.tar.gz` Silent Self-Updater & `updateChannel` Propagation ([PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354))**:
+  - Integrated the Linux portable `.tar.gz` updater (`src/daemon/linux-release-updater.mjs`) with SHA-256 verification before extraction, strict `typeFlag` symlink/hardlink/special-entry rejection, scoped PAX `x` `path=` parsing, `ELECTRON_RUN_AS_NODE=1` support, and `--target <rootDir>` pass-through to `tools/install-plugin.cjs --install`.
+  - Forwarded `updateChannel` (`stable` / `beta`) cleanly across Prism Dock update checks, sidecar IPC, and GitHub release queries.
+
+#### Telemetry Rollup Reliability, `zh-TW` Localization & OpenCode Support
+- **Live Usage Telemetry Coalescing & Home Studio Rollup Filter (`#438`, `#422`)**:
+  - Wired `MetricsStore` live `session()` / delegated subagent `onSource()` usage callbacks into `telemetry-cache` with 3.5s coalesced writeback, monotonic non-decreasing deltas, remote isolation, immediate flush on hero return / step delta / exit, and self-healing against legacy `{calls:1, total:0}` stub poisoning.
+  - Added an **All / Billable** rollup toggle in Home Studio and eliminated local-date UTC+10 rollover drift in telemetry tests.
+- **Complete `zh-TW` Localization, Slash/Popup Debounce & `Extra High` Descender Fix (`#429`)**:
+  - Expanded `hostI18n` and `swarmI18n` Traditional Chinese (`zh-TW`) phrase and pattern coverage alongside slash-command / floating popup debounce improvements (`#429`), and fixed `Extra High` model-trigger descender clipping.
+- **OpenCode Session Header Forwarding (`#439`, [PR #440](https://github.com/RMvdesi/obsidian-prism/pull/440))**:
+  - Automatically injects a process-scoped `x-opencode-session` header strictly for `opencode.ai` / `*.opencode.ai` hostnames when absent, resolving `/zen/go/v1` `400 MissingSessionID` errors.
+
+---
+
+### 中文更新摘要
+
+#### Windows Watcher 彻底去常驻化、一次性 Job 脱离与 Linux / 宿主自更新加固
+- **Windows `obsidian-prism-watcher.exe` 零常驻重构**：
+  - 彻底移除开机自启快捷方式（`Startup\Obsidian-Prism.lnk`）与 `--watch` 常驻进程，Windows 安装完成后保持 **0 个常驻 Watcher 进程**，仅在必要时按需拉起。
+  - 提供三大一次性辅助模式：`--once-archive`（210s 看门狗 / 180s 归档执行）、`--once-relaunch` 与 `--once-relaunch-prompt`（保留裸启 Antigravity 无 CDP 端口时的弹窗重启引导）。
+  - 实现 **双级嵌套 Job Object 脱离方案**（Level 1 `CreateProcessW` 脱离单层后若捕获子进程 Fail-Closed 退出码 `2`，自动升维至 Level 2 Explorer `SWC_DESKTOP` COM `ShellExecute` 彻底脱离宿主作业树），并支持双向 Fail-Closed 守卫与 `--once-*` 全程写入 `watch.log` 诊断；当宿主 Sidecar Job Object 内缺少可用 `watcher.exe` 时，`relaunch-helper.cjs` 直接以 `WATCHER_REQUIRED_WIN32_SIDECAR` 安全拒绝执行。
+- **Linux `.tar.gz` 静默自更新器与 `updateChannel` 透传（[PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354)）**：
+  - 合入 Linux 便携版自更新器（`src/daemon/linux-release-updater.mjs`），在解压前强制校验 SHA-256，严格拒收符号链接/硬链接/特殊 `typeFlag` 与越界 PAX `x` `path=`，兼容 `ELECTRON_RUN_AS_NODE=1` 并向 `install-plugin.cjs --install` 准确传递 `--target <rootDir>`。
+  - 修复 Prism Dock 更新检查与守护进程 IPC 中的 `updateChannel`（`stable` / `beta`）通道透传。
+
+#### 实时用量遥测聚合、繁体中文 `zh-TW` 词库与 OpenCode 适配
+- **实时用量回写防污染与 Home Studio 全部/计费切换（`#438`、`#422`）**：
+  - 打通 `MetricsStore` 会话与子代理实时用量回写至 `telemetry-cache`（3.5s 合并节流、单调递增保护、远端隔离、返回首页/步进/退出即时落盘），自愈 `{calls:1, total:0}` 占位污染，并在 Home Studio 新增 **全部 / 计费（All / Billable）** 统计切换；同步修复遥测同步单测的本地跨日时区边界问题。
+- **完整繁体中文 `zh-TW` 词库、斜杠/浮窗防抖与 `Extra High` 下伸笔画修复（`#429`）**：
+  - 扩充 `Ch4 hostI18n` 与 `Ch4.5 swarmI18n` 繁体中文（`zh-TW`）本地化覆盖并优化斜杠指令与浮窗防抖渲染（`#429`），同步修复底栏模型触发器 `Extra High` 下伸笔画裁切。
+- **OpenCode 会话头透传（`#439`、[PR #440](https://github.com/RMvdesi/obsidian-prism/pull/440)）**：
+  - 仅针对 `opencode.ai` / `*.opencode.ai` 主机名在缺失时自动注入进程级 `x-opencode-session` 请求头，解决 `/zen/go/v1` `400 MissingSessionID` 报错。
+
+---
+
+### Acknowledgements / 社区致谢（Community Credits）
+
+- Heartfelt thanks to every community contributor and feedback reporter advancing **Obsidian Prism `v1.1.0-beta.4`** (merged PRs carry `Co-authored-by` attribution and permanent credits in [`docs/CONTRIBUTORS.md`](./docs/CONTRIBUTORS.md)):
+  - **Code Contributors (PRs)**: **[@wcbspp](https://github.com/wcbspp)** ([PR #440](https://github.com/RMvdesi/obsidian-prism/pull/440) · `#439`), and **[@OyatsuSuki](https://github.com/OyatsuSuki)** ([PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354)).
+  - **Bug & Localization Feedback**: **[@CNjpg-lgtm](https://github.com/CNjpg-lgtm)** (`#429`), plus community reporters for `#422` and `#438`.
+
 ## [1.1.0-beta.3] - 2026-12-14
 
 > **Obsidian Prism `v1.1.0-beta.3` (Preview)** delivers the **Wallpaper Studio Guided Setup & Search/Filter/Playback Overhaul (`WP-UX1/2`, `#391`, `#321`)**, **Prism Dock v3 Swiss Optical Controls & FLIP Thumb Flight (`W4`, `T2-E`, `#373`, `#402`)**, **Configurable Passive Quota Mode (`telemetryPassiveQuotaOnly`) & Cross-Platform Watcher Single-Sovereignty Lock (`#433`)**, **Zero-Degradation Bundle & 240–300Hz Performance Improvements**, **Quota Pool Normalization**, **Ch27 Inline Media Native-Card Deduplication & Lightbox Delegation**, **Community PRs (`PR #427`, `PR #428`, `PR #430`, `PR #420` 4-locale UI parity)**, and **Orchestrator Badge & Cut-Crystal Canvas Pooling Fixes (`#431`, `#432`)**.
