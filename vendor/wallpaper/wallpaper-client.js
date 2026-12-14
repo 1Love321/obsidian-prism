@@ -211,7 +211,7 @@
     const bridge = opts.bridge || createWallpaperBridge(win, (cfg) => { if (!destroyed) applyConfig(cfg); });
     const subs = new Set(), qCmds = [];
     let state = normalizeWallpaperConfig({ enabled: false });
-    let destroyed = false, winBlurred = false, l1 = null, l1Factory = null, l1Hash = '', rtReq = false, pendHot = false, pendCfg = null, lastError = '', lastConfigMutSeq = -1, applyEpoch = 0;
+    let destroyed = false, winBlurred = false, l1 = null, l1Factory = null, l1Hash = '', rtReq = false, pendHot = false, pendCfg = null, lastError = '', lastConfigMutSeq = -1, lastConfigMutEpoch = '', applyEpoch = 0;
     try { if (isFn(doc.hasFocus) && doc.hasFocus() === false) winBlurred = true; } catch {}
 
     let l0Root = null, l0Dim = null, l0Media = null, l0Tag = '', l0Src = '', l0Sheet = null;
@@ -395,6 +395,8 @@
 
     function applyConfig(nextCfg) {
       if (destroyed || !nextCfg || typeof nextCfg !== 'object') return getState();
+      const rawEpoch = typeof nextCfg.configMutEpoch === 'string' ? nextCfg.configMutEpoch.trim() : '';
+      if (rawEpoch && rawEpoch !== lastConfigMutEpoch) { lastConfigMutSeq = -1; lastConfigMutEpoch = rawEpoch; }
       const rawSeq = nextCfg.configMutSeq;
       if (rawSeq !== undefined && rawSeq !== null && rawSeq !== '') {
         const seq = Number(rawSeq);
@@ -444,8 +446,11 @@
       return res;
     }
 
+    function resetMutSeq() { lastConfigMutSeq = -1; lastConfigMutEpoch = ''; l1?.resetMutSeq?.(); }
+
     function sync(bootCfg) {
       if (destroyed) return;
+      if (bootCfg && typeof bootCfg === 'object' && bootCfg.resetMutSeq) resetMutSeq();
       if (bootCfg && typeof bootCfg === 'object' && (hasOwn(bootCfg, 'mediaPath') || hasOwn(bootCfg, 'slots'))) applyConfig(bootCfg);
       else if (state.enabled) { if (l1) { l1.syncHoleAvoidance(); l1.syncVideoPlayback(); } else if (!pendHot) renderL0(); }
       if (bridge.isOnline()) void refresh();
@@ -533,7 +538,7 @@
     }
 
     const api = {
-      sync, refresh, applyConfig, previewVisualVars, resetMediaPreset,
+      sync, refresh, applyConfig, resetMutSeq, previewVisualVars, resetMediaPreset,
       syncHoleAvoidance: () => (l1 ? l1.syncHoleAvoidance() : isHole()),
       syncVideoPlayback: () => { if (l1) l1.syncVideoPlayback(); else if (state.enabled && !pendHot) renderL0(); },
       shouldPauseVideo: () => (l1 ? l1.shouldPauseVideo() : true),

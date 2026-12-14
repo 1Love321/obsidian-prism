@@ -831,8 +831,14 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
 
-  // 1) Cold start (empty queries): triggers cloudCodeService.retrieveUserQuotaSummary(false) once
-  const r1 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  // 0) Default passive mode (omitted or passiveQuotaOnly: true): strictly 0 retrieveUserQuotaSummary calls even on cold start
+  const r0 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  assert.equal(r0.ok, true);
+  assert.deepEqual(cloudCalls, [], 'Default passive GetUserStatus must emit 0 retrieveUserQuotaSummary calls');
+  assert.equal(r0.data.quotaSummary, undefined);
+
+  // 1) Opt-in (passiveQuotaOnly: false) cold start (empty queries): triggers cloudCodeService.retrieveUserQuotaSummary(false) once
+  const r1 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.equal(r1.ok, true);
   assert.deepEqual(cloudCalls, [false]);
   assert.equal(r1.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.52);
@@ -840,7 +846,7 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
 
   // 2) Idle before reset boundary (2h later, no 5h consumption, no trajectory progress): strictly 0 extra calls!
   fakeNow += 2 * 3600_000;
-  const r2 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r2 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.equal(r2.ok, true);
   assert.deepEqual(cloudCalls, [false], 'Idle window with no consumption must emit 0 retrieveUserQuotaSummary calls');
   assert.equal(r2.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.52);
@@ -848,7 +854,7 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   // 2b) Crossing minResetMs refreshes once with retrieveUserQuotaSummary(false)
   fakeNow += 4 * 3600_000; // 10:00Z crosses future5h=09:00Z
   nextCloudWeeklyFrac = 0.50;
-  const r2Reset = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r2Reset = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.equal(r2Reset.ok, true);
   assert.deepEqual(cloudCalls, [false, false], 'Crossing minResetMs must trigger 1 refresh');
   assert.equal(r2Reset.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.5);
@@ -859,13 +865,13 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   live5hFrac = 0.72;
   nextCloud5hFrac = 0.72;
   nextCloudWeeklyFrac = 0.44;
-  const r3Hidden = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r3Hidden = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.deepEqual(cloudCalls, [false, false], 'Hidden window must make 0 retrieveUserQuotaSummary calls');
   assert.equal(r3Hidden.ok, true);
 
   // 4) Foreground visible + consumption + >=300s triggers passive false fetch and updates weekly
   visState = 'visible';
-  const r4Consumed = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r4Consumed = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.deepEqual(cloudCalls, [false, false, false]);
   assert.equal(r4Consumed.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.44);
 
@@ -892,7 +898,7 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   };
   fakeNow += 60_000; // still within 300s cooldown; live 5h changes to 0.65
   live5hFrac = 0.65;
-  const r5 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r5 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.deepEqual(cloudCalls, [false, false, false]);
   assert.equal(r5.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.44, 'Older Redux snapshot must never overwrite fresher lazy summary');
 
@@ -917,7 +923,7 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   fakeNow += 400_000;
   queriesState['getModelQuota(undefined)'].fulfilledTimeStamp = fakeNow;
   queriesState['getModelQuota(undefined)'].data.groups[0].buckets[1].remainingFraction = 0.91;
-  const r6 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r6 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.deepEqual(cloudCalls, [false, false, false]);
   assert.equal(r6.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.91);
 
@@ -926,7 +932,7 @@ test('v2.40.0 consumption-driven quota sync: 0 idle calls, 300s cooldown, timest
   nextCloudWeeklyFrac = 0.77;
   fakeNow += 400_000;
   queriesState = {};
-  const r7 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  const r7 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', { passiveQuotaOnly: false }), sandbox);
   assert.deepEqual(cloudCalls, [false, false, false, false]);
   assert.equal(r7.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.77);
 });

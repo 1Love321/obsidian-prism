@@ -48,6 +48,8 @@ function buildRendererRpcParams(method, body = {}) {
     if (body?.signalsOnly === true) { safeParams.signalsOnly = true; safeParams.includeVisibleMainIds = true; }
     if (body?.excludeSubtrajectories === true) safeParams.excludeSubtrajectories = true;
     if (body?.remote === true) safeParams.remote = true;
+  } else if (method === 'GetUserStatus') {
+    safeParams.passiveQuotaOnly = body?.passiveQuotaOnly !== false;
   }
   return safeParams;
 }
@@ -865,7 +867,8 @@ const execWithLs = async (activeLs, retry = false) => {
       (minResetMs > 0 && activeAt > 0 && activeAt < minResetMs && now >= minResetMs);
     const isVisibleFg = !isRemoteWin && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
     const lastAttempt = Math.max(activeAt, Number(lazy?.attemptAt || 0));
-    if (consumedOrReset && isVisibleFg && now - lastAttempt >= 300000) {
+    const passiveQuotaOnly = params?.passiveQuotaOnly !== false;
+    if (!passiveQuotaOnly && consumedOrReset && isVisibleFg && now - lastAttempt >= 300000) {
       saveLazy({
         at: activeAt,
         attemptAt: now,

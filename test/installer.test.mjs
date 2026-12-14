@@ -984,20 +984,30 @@ test(
       assert.equal(mockCdp.getInjectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must never be injected');
       assert.equal(mockCdp.getConnectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must not even be connected');
 
-      // Kill the native daemon and verify background C# Watcher auto-respawns it
+      // Kill the native daemon: #433 single-sovereignty yields while sidecar.json exists, then auto-respawns once sidecar.json is removed
       const pidFile = path.join(nativePluginDir, '.daemon.pid');
+      const sidecarManifest = path.join(nativePluginDir, 'sidecars', 'daemon', 'sidecar.json');
       const firstLock = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
       assert.ok(firstLock.pid > 0);
       try {
         process.kill(firstLock.pid);
       } catch {}
 
+      await new Promise((r) => setTimeout(r, 2200));
+      const lockWhileSidecarExists = fs.existsSync(pidFile) ? JSON.parse(fs.readFileSync(pidFile, 'utf8')) : null;
+      assert.equal(
+        Boolean(lockWhileSidecarExists && lockWhileSidecarExists.pid > 0 && lockWhileSidecarExists.pid !== firstLock.pid),
+        false,
+        '#433 single-sovereignty: Watcher must NOT respawn while sidecars/daemon/sidecar.json exists'
+      );
+
+      fs.unlinkSync(sidecarManifest);
       const respawnedLock = await waitFor(() => {
         if (!fs.existsSync(pidFile)) return null;
         const parsed = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
         return parsed.pid > 0 && parsed.pid !== firstLock.pid ? parsed : null;
       }, 20000, 200);
-      assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon');
+      assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon in standalone mode');
 
       // Clean uninstall stops both Watcher and Electron RunAsNode native daemon
       await runExe(
@@ -3215,4 +3225,12 @@ test('Wave 5 Slice 5-C: teardown.cjs & Ch26/Ch27/Ch28 cleanup parity strips root
   for (const node of fullEnv.ownedNodes) {
     assert.equal(node.isConnected, false, 'REMOVE_EXPRESSION must remove Prism-owned nodes');
   }
+});
+
+test('#433 Watcher single-sovereignty lock: ShouldSuppressNativeDaemonRespawn suppresses respawn when sidecars/daemon/sidecar.json exists', () => {
+  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const fnMatch = watcherCs.match(/private\s+static\s+bool\s+ShouldSuppressNativeDaemonRespawn\s*\(\)[\s\S]*?\n\s{8}\}/);
+  assert.ok(fnMatch, 'ShouldSuppressNativeDaemonRespawn must exist in installer/watcher/Program.cs');
+  assert.ok(fnMatch[0].includes('"sidecars", "daemon", "sidecar.json"'), 'ShouldSuppressNativeDaemonRespawn must check sidecars/daemon/sidecar.json');
+  assert.ok(fnMatch[0].includes('hasSc ||'), 'ShouldSuppressNativeDaemonRespawn must return true immediately when native sidecar.json exists');
 });

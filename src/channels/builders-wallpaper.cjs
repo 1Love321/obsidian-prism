@@ -289,7 +289,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         existingUi &&
         existingUi.__prismCodeHash === targetHash
       ) {
-        try { existing.sync?.(); } catch {}
+        try { existing.sync?.({ resetMutSeq: true }); } catch {}
         mountSettingsSlot();
         return { ok: true, reused: true, codeHash: targetHash };
       }

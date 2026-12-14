@@ -556,7 +556,12 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
         }
       }
     }
-    const effectiveBody = body;
+    const effectiveBody = isStatusRpc
+      ? {
+          ...(body && typeof body === 'object' ? body : {}),
+          passiveQuotaOnly: tel?._getCdp?.()?.readConfig?.()?.telemetryPassiveQuotaOnly !== false,
+        }
+      : body;
     try {
       if (!(tel._rendererEvalInFlight instanceof Map)) tel._rendererEvalInFlight = new Map();
       const evalKey = `${entry?.pageId || ''}::${generation}::${method}::${JSON.stringify(effectiveBody || {})}`;

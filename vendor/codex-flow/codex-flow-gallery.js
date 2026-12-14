@@ -212,8 +212,8 @@ const img=imgs[i];
 if(!img||img.closest?.('.ag-cf-gallery')||isInUserZone(img))continue;
 const src=St(ga(img,'src')||img.src||'').trim(),isStatic=isDirectStaticUrl(src);
 if(!src||(!isStatic&&!src.startsWith('data:image/')&&!src.startsWith('blob:')&&!src.startsWith('http://127.0.0.1')))continue;
-let inTarget=isStatic;
-for(let cur=img.parentElement,d=0;!inTarget&&cur&&cur!==turnEl&&d<10;cur=cur.parentElement,d++){
+let inTarget=isStatic?Boolean(img.closest?.('[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"]')):false;
+for(let cur=img.parentElement,d=0;!isStatic&&!inTarget&&cur&&cur!==turnEl&&d<10;cur=cur.parentElement,d++){
 if(/generate|media|browser|subagent|screenshot|view-file/.test(St(ga(cur,'data-testid')||'').toLowerCase()))inTarget=true;
 }
 if(inTarget)addUniq('src:'+src.slice(0,96)+':'+src.length,{kind:'direct',directUrl:src,displayName:safeBasename(ga(img,'alt')||(isStatic?src:'screenshot.png')),isSvg:/^data:image\/svg/i.test(src)||SVG_EXT_RE.test(src),sourceEl:img});

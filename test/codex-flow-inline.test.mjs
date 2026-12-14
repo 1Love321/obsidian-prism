@@ -526,3 +526,111 @@ test('Bug B: offscreen blob protection, onerror rehydration recovery, streaming-
     gal.destroy();
   }
 });
+
+test('#421 regression: media-card-frame dedup keeps pill mini-thumb/hover, restricts /static/artifacts imgs to collapsible, and delegates frame click to lightbox', async () => {
+  const { doc, win, makeEl } = createInlineEnv();
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'en');
+
+  const conv = makeEl('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  const turn = makeEl('div');
+  turn.setAttribute('data-testid', 'conversation-turn');
+
+  // Markdown paragraph mentioning diagram.png via /static/artifacts link AND other.png via pill
+  const md = makeEl('div');
+  md.setAttribute('data-markdown-root', '');
+  const p1 = makeEl('p');
+  const linkStatic = makeEl('a');
+  linkStatic.setAttribute('href', '/static/artifacts/cid-9/diagram.png');
+  p1.appendChild(linkStatic);
+  md.appendChild(p1);
+  turn.appendChild(md);
+
+  // Also a /static/artifacts img inside top-level prose (non-collapsible -> must NOT be collected)
+  const topStaticImg = makeEl('img');
+  topStaticImg.setAttribute('src', '/static/artifacts/cid-9/top_prose.png');
+  turn.appendChild(topStaticImg);
+
+  // And a /static/artifacts img inside worked-for-collapsible (collapsible -> MUST be collected)
+  const coll = makeEl('div');
+  coll.setAttribute('data-testid', 'worked-for-collapsible');
+  const collImg = makeEl('img');
+  collImg.setAttribute('src', '/static/artifacts/cid-9/step_shot.png');
+  coll.appendChild(collImg);
+  turn.appendChild(coll);
+
+  conv.appendChild(turn);
+  doc.body.appendChild(conv);
+
+  const opened = [];
+  const hydratedItems = [];
+  const mockGallery = {
+    hydrateItem: async (it) => {
+      hydratedItems.push(it);
+      it.hydrated = true;
+      it.thumbUrl = it.directUrl || 'blob:mock-thumb';
+      it.fullUrl = it.directUrl || 'blob:mock-full';
+      return it;
+    },
+    openLightbox: (items, idx) => opened.push({ items, idx }),
+    ensurePortal: () => doc.body,
+    bindNode: () => {},
+  };
+
+  const realGal = galleryMod.createCodexFlowGallery({ win, doc });
+  const inl = inlineMod.createCodexFlowInline({ win, doc, gallery: mockGallery });
+  try {
+    // Pass 1: before media-card-frame mounts, inline card renders for diagram.png
+    const pre1 = new Map();
+    inl.syncTurns([turn], { activeTurnEl: null, preScannedMap: pre1 });
+    assert.ok(turn.querySelector('.ag-cf-inline-card'), 'Inline card mounts before native media-card-frame appears');
+    const cands1 = pre1.get(turn) || [];
+    assert.equal(cands1.some((c) => c.directUrl === '/static/artifacts/cid-9/top_prose.png'), false, 'Non-collapsible /static/artifacts img must be ignored');
+    assert.equal(cands1.some((c) => c.directUrl === '/static/artifacts/cid-9/step_shot.png'), true, 'Collapsible /static/artifacts img must be collected');
+    assert.equal(realGal.collectTurnImages(turn).some((c) => c.directUrl === '/static/artifacts/cid-9/top_prose.png'), false);
+    assert.equal(realGal.collectTurnImages(turn).some((c) => c.directUrl === '/static/artifacts/cid-9/step_shot.png'), true);
+
+    // Pass 2: native [data-testid="media-card-frame"] mounts for diagram.png -> turnCacheKey img.length invalidates settled cache,
+    // skips/removes .ag-cf-inline-card, keeps pill 16px mini-thumb + hover popover!
+    const mcf = makeEl('div');
+    mcf.setAttribute('data-testid', 'media-card-frame');
+    const mcfImg = makeEl('img');
+    mcfImg.setAttribute('src', 'http://127.0.0.1:49999/static/artifacts/cid-9/diagram.png');
+    mcfImg.setAttribute('alt', 'diagram.png');
+    const mcfBtn = makeEl('button');
+    mcfBtn.textContent = 'Copy';
+    const mcfOwned = makeEl('span');
+    mcfOwned.setAttribute('data-ag-owned', '1');
+    const mcfSticker = makeEl('img');
+    mcfSticker.className = 'agy-ema-sticker';
+    mcfSticker.setAttribute('src', 'data:image/png;base64,AA==');
+    mcf.appendChild(mcfImg);
+    mcf.appendChild(mcfBtn);
+    mcf.appendChild(mcfOwned);
+    mcf.appendChild(mcfSticker);
+    turn.appendChild(mcf);
+
+    inl.syncTurns([turn], { activeTurnEl: null });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(turn.querySelector('.ag-cf-inline-card'), null, 'Duplicate .ag-cf-inline-card must be skipped/removed once media-card-frame renders it');
+    assert.equal(linkStatic.getAttribute('data-ag-cf-mini'), '1', 'Pill 16px mini-thumb must still stay active');
+
+    // Hover popover still opens for tracked pill
+    conv.dispatchEvent({ type: 'mouseover', target: linkStatic });
+    await new Promise((r) => setTimeout(r, 185));
+    assert.ok(doc.querySelector('.ag-cf-hover-pop'), 'Hover popover must remain functional when inline card is deduplicated');
+
+    // Delegated click: button / owned / sticker are excluded, clicking frame/img opens Prism lightbox directly
+    conv.dispatchEvent({ type: 'click', target: mcfBtn, button: 0, preventDefault() {}, stopPropagation() {} });
+    conv.dispatchEvent({ type: 'click', target: mcfOwned, button: 0, preventDefault() {}, stopPropagation() {} });
+    conv.dispatchEvent({ type: 'click', target: mcfSticker, button: 0, preventDefault() {}, stopPropagation() {} });
+    assert.equal(opened.length, 0, 'Excluded controls/stickers inside media-card-frame must NOT open lightbox');
+
+    conv.dispatchEvent({ type: 'click', target: mcfImg, button: 0, preventDefault() {}, stopPropagation() {} });
+    assert.equal(opened.length, 1, 'Clicking media-card-frame image must open Prism lightbox');
+    assert.equal(opened[0].items[0].fullUrl, 'http://127.0.0.1:49999/static/artifacts/cid-9/diagram.png');
+  } finally {
+    inl.destroy();
+    realGal.destroy();
+  }
+});

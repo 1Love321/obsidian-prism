@@ -1475,3 +1475,80 @@ test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges a
     stub.destroy();
   }
 });
+
+test('#431 regression: periodic-picker-stub handles nested icon, telemetry 0·1H fallback, onHostTriggerChanged & releasedEarly native click replay', async () => {
+  const stubSrc = fs.readFileSync(path.join(PP_DIR, 'periodic-picker-stub.js'), 'utf8');
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096);
+
+  // 1) Nested icon + empty Orchestrator label -> telemetry 0·1H fallback + direct child placement + onHostTriggerChanged
+  const sb = createDomSandbox({ lang: 'zh-CN' });
+  delete sb.win.__agPeriodicFullLoaded;
+  delete sb.win.__agPrismPeriodicPicker;
+  sb.triggerBtn.remove();
+
+  const btn = sb.doc.createElement('button');
+  btn.setAttribute('data-testid', 'model-selector-trigger');
+  const nestedIcon = sb.doc.createElement('span');
+  nestedIcon.setAttribute('data-testid', 'model-selector-icon');
+  const innerSvg = sb.doc.createElement('span');
+  nestedIcon.appendChild(innerSvg);
+  const labelSpan = sb.doc.createElement('span');
+  labelSpan.textContent = '\u7f16\u6392';
+  btn.appendChild(labelSpan);
+  btn.appendChild(nestedIcon);
+  sb.doc.body.appendChild(btn);
+
+  let teleModel = 'Gemini 4 Hydrogen (High)';
+  sb.win.__agPrismTelemetry = {
+    getSnapshotForBar: () => ({ speed: { context: { model: teleModel } } }),
+  };
+  vm.runInNewContext(stubSrc, sb.win, { filename: 'periodic-picker-stub.js' });
+  const stub = sb.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sb.win, doc: sb.doc });
+  try {
+    let badge = btn.querySelector('.ag-pp-mini-keycap');
+    assert.ok(badge, 'Expected badge for telemetry-backed orchestrator');
+    assert.equal(badge.parentNode, btn, 'Badge must attach to trigger button, not inside nested icon');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b71H');
+    assert.equal(nestedIcon.nextSibling, badge, 'Badge must stay right after nestedIcon even when nestedIcon was last child');
+
+    teleModel = 'Gemini 4 Neon (High)';
+    stub.onHostTriggerChanged();
+    sb.advance(110);
+    badge = btn.querySelector('.ag-pp-mini-keycap');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b7Ne');
+
+    // 2) Short tap during stub saves relEv; full 2D picker replays native click if host menu stayed closed
+    btn.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99 }));
+    sb.advance(40);
+    btn.dispatchEvent(new sb.PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99 }));
+    const pending = sb.win.__agPeriodicPendingOpen;
+    assert.equal(pending.releasedEarly, true);
+    assert.equal(pending.autoOpen, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(pending.relEv)), { clientX: 88, clientY: 99, pointerId: 1, pointerType: 'mouse' });
+  } finally {
+    stub.destroy();
+  }
+
+  // Hand off saved releasedEarly + relEv to full 2D picker when native menu did not open
+  const sb2 = createDomSandbox({ lang: 'en' });
+  attachMockHost(sb2.win, sb2.triggerBtn);
+  const replayed = [];
+  sb2.triggerBtn.addEventListener('click', (e) => replayed.push({ type: e.type, clientX: e.clientX, clientY: e.clientY }));
+  sb2.win.__agPeriodicPendingOpen = {
+    trigger: sb2.triggerBtn,
+    pointerDownAt: sb2.getNow() - 60,
+    releasedAt: sb2.getNow() - 20,
+    autoOpen: false,
+    releasedEarly: true,
+    relEv: { clientX: 88, clientY: 99, pointerId: 1, pointerType: 'mouse' },
+  };
+  const ctrl = sb2.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sb2.win, doc: sb2.doc, mode: 'on' });
+  try {
+    sb2.advance(100);
+    await Promise.resolve();
+    assert.equal(ctrl.isOpen(), false);
+    assert.ok(replayed.some((ev) => ev.type === 'click'), 'releasedEarly without open native menu must replay native click');
+  } finally {
+    ctrl.destroy();
+  }
+});

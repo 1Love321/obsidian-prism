@@ -1,5 +1,6 @@
 // Obsidian Prism — Channel 7 本地壁纸与策划后台薄调度入口（Schema v2/v4，零第三方依赖 ESM）
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -173,6 +174,7 @@ export function createWallpaperService(opts = {}) {
   const inCacheDir = (raw) => weSceneRpc.isPathUnderRenderedCache(raw);
   const keepSteamFlags = (s) => (s?.kind === 'steam' ? { ...(s.bakedScene ? { bakedScene: true } : {}), ...(s.scenePendingBake ? { scenePendingBake: true } : {}) } : null);
   let configMutSeq = 0;
+  const configMutEpoch = randomBytes(6).toString('hex');
   let switchEpoch = 0;
   const writeOrFail = (nextCfg, slot) => {
     try {
@@ -227,7 +229,7 @@ export function createWallpaperService(opts = {}) {
       maxVideoBytes: validateOpts.maxVideoBytes || MAX_VIDEO_FILE_BYTES,
     }), getSchemaVersion: () => WALLPAPER_SCHEMA_VERSION,
     getConfigPresets: () => ({ isValidMediaRecipeKey, cloneMediaPresetsMap }),
-    getSlotFields: slotFields, getSteamSummary, getMutationSeq: () => configMutSeq, getSwitchEpoch: () => switchEpoch,
+    getSlotFields: slotFields, getSteamSummary, getMutationSeq: () => configMutSeq, getMutationEpoch: () => configMutEpoch, getSwitchEpoch: () => switchEpoch,
   });
   refreshSlotMedia(config);
 
@@ -566,7 +568,7 @@ export function createWallpaperService(opts = {}) {
 
   return {
     handleRpc, handleAction: handleRpc, getConfigSync: (input) => getConfigSync(targetSlotOf(input)), getStateSync,
-    getMutationSeq: () => configMutSeq, getSwitchEpoch: () => switchEpoch,
+    getMutationSeq: () => configMutSeq, getMutationEpoch: () => configMutEpoch, getSwitchEpoch: () => switchEpoch,
     getSlotMediaUrl: streamCtrl.getSlotMediaUrl,
     isEnabledSync, authorizeSteamRoot, scanSteamLibrary, weBridge, wgcRunner, reconcileActiveLiveScene, cleanupSceneDlc, suspendSceneDlc, revertSceneConfigOnDlcUninstall, dispose,
     detectSteamLibraries: () => detectSteamLibraries({ platform, execFileImpl, validateOpts, steamRegQueryImpl: opts.steamRegQueryImpl, steamRootsOverride: opts.steamRootsOverride }),

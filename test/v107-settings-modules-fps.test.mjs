@@ -445,6 +445,23 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   clock.flushRafs(16);
   assert.ok(panel.querySelector('[data-testid="orchestrator-effort-bar"]'));
   assert.equal(mountCount, 2);
+
+  // 1f) #432 regression: normal panel close detaches pooled canvas with 0 dispose/loseContext, and reopen reuses same canvas & instance
+  const firstCanvas = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.ok(firstCanvas, 'Expected crystal canvas inside effort bar');
+  panel.remove();
+  ctl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  assert.equal(disposeCount, 1, 'Normal panel close must NOT call crystal dispose() / loseContext()');
+  assert.equal(clock.rafs.size, 0, 'Closed panel must pause crystal rAF loop at 0fps');
+
+  body.appendChild(panel);
+  ctl.syncModelSelectorPanel({ isOrchestrator: true, brand: 'antigravity', tier: 'auto' });
+  clock.flushRafs(16);
+  const reopenedCanvas = panel.querySelector('[data-testid="orchestrator-effort-bar"] canvas');
+  assert.equal(mountCount, 2, 'Reopening panel must NOT recompile WebGL2 program / mount new crystal instance');
+  assert.equal(disposeCount, 1, 'Reopening panel must keep 0 extra disposes');
+  assert.equal(reopenedCanvas, firstCanvas, 'Reopened panel must reuse pooled crystal canvas node');
+
   ctl.teardownCrystalMount();
 });
 

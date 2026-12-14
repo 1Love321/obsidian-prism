@@ -12,6 +12,7 @@
   "targetFps": "180",
   "telemetryModule": "auto",
   "telemetryQuotaMode": "compact",
+  "telemetryPassiveQuotaOnly": true,
   "effortSliderModule": "auto",
   "effortMemory": "on",
   "periodicModelPicker": "standard",
