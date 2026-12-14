@@ -7,9 +7,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [1.1.0-beta.4] - 2026-12-14
 
-> **Obsidian Prism `v1.1.0-beta.4` (Preview)** delivers **Complete Windows `watcher.exe` De-Residency & One-Shot Job-Escape Architecture (`0` background watcher process, dual-stage nested-job escape, and on-demand bare-host relaunch prompt)**, **Coalesced Live Usage Telemetry Writeback & Home Studio All/Billable Toggle (`#438`, `#422`)**, **Complete `zh-TW` Localization Packs, Slash/Popup Debounce & `Extra High` Descender Fix (`#429`)**, **`updateChannel` Beta Self-Update Propagation & Hardened Linux `.tar.gz` Updater (`PR #354`)**, and **OpenCode Session Header Forwarding (`#439`, `PR #440`)**.
+> **Obsidian Prism `v1.1.0-beta.4` (Preview)** delivers **Complete Windows `watcher.exe` De-Residency & On-Demand Zero-Resident Windows Helper Architecture (`0` background watcher process, one-shot independent archive/relaunch execution, and bare-host relaunch prompt)**, **Coalesced Live Usage Telemetry Writeback & Home Studio All/Billable Toggle (`#438`, `#422`)**, **Complete `zh-TW` Localization Packs, Slash/Popup Debounce & `Extra High` Descender Fix (`#429`)**, **`updateChannel` Beta Self-Update Propagation & Hardened Linux `.tar.gz` Updater (`PR #354`)**, and **OpenCode Session Header Forwarding (`#439`, `PR #440`)**.
 >
-> **Obsidian Prism `v1.1.0-beta.4`（预览版）**带来：**Windows `watcher.exe` 彻底去常驻化与一次性脱离宿主 Job Object 架构（零常驻进程、双级嵌套 Job 脱离与裸启宿主按需弹窗重启）**、**实时用量遥测防污染聚合回写与 Home Studio 全部/计费切换开关（`#438`、`#422`）**、**完整繁体中文 `zh-TW` 词库包、斜杠指令/浮窗防抖及 `Extra High` 字体下伸笔画防裁切（`#429`）**、**`updateChannel` Beta 检查通道透传与加固版 Linux `.tar.gz` 自更新器（`PR #354`）**，以及 **OpenCode 会话请求头透传（`#439`、`PR #440`）**。
+> **Obsidian Prism `v1.1.0-beta.4`（预览版）**带来：**Windows `watcher.exe` 彻底去常驻化与按需零常驻辅助进程架构（日常后台 0 常驻进程、一次性独立归档/重启执行与裸启宿主按需弹窗引导）**、**实时用量遥测防污染聚合回写与 Home Studio 全部/计费切换开关（`#438`、`#422`）**、**完整繁体中文 `zh-TW` 词库包、斜杠指令/浮窗防抖及 `Extra High` 字体下伸笔画防裁切（`#429`）**、**`updateChannel` Beta 检查通道透传与加固版 Linux `.tar.gz` 自更新器（`PR #354`）**，以及 **OpenCode 会话请求头透传（`#439`、`PR #440`）**。
 >
 > *3D Periodic Table Console attribution: optional `periodic-keyboard-3d` DLC assets build upon [RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console) under GPL-3.0.*
 
@@ -24,11 +24,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### English Summary
 
-#### Windows Watcher De-Residency, One-Shot Job Escape & Linux/Host Updates
+#### On-Demand Zero-Resident Windows Helper & Linux/Host Updates
 - **Zero-Residency Windows Watcher (`obsidian-prism-watcher.exe`)**:
   - Eliminated the Windows Login Startup shortcut (`Startup\Obsidian-Prism.lnk`) and persistent background `--watch` daemon; Windows installation now leaves **`0` running watcher processes** and operates strictly on demand.
-  - Replaced resident polling with three hardened one-shot helpers: `--once-archive` (210s hard watchdog, 180s archive execution), `--once-relaunch`, and `--once-relaunch-prompt` (preserving bare-launch Antigravity detection when CDP is disabled).
-  - Implemented dual-stage Windows Job Object escape (`CreateProcessW` with `CREATE_BREAKAWAY_FROM_JOB` detecting partial nested-job `exit 2`, escalating automatically to Explorer `SWC_DESKTOP` COM `ShellExecute`) with **bidirectional fail-closed verification** and `watch.log` diagnostics across `--once-*` runs; `relaunch-helper.cjs` also fails closed with `WATCHER_REQUIRED_WIN32_SIDECAR` when invoked inside a host Job Object without a usable `watcher.exe`.
+  - Replaced resident polling with three independent one-shot helpers launched only when triggered by archive/restart or bare-host CDP detection: `--once-archive` (with a `210s` timeout guard and `180s` archive execution window), `--once-relaunch`, and `--once-relaunch-prompt` (preserving bare-launch Antigravity detection when debugging is disabled).
+  - Enforced bidirectional safety preflight checks before execution, automatic exit upon task completion, `watch.log` diagnostics across `--once-*` runs, and safe refusal in `relaunch-helper.cjs` (`WATCHER_REQUIRED_WIN32_SIDECAR`) when a usable Windows helper is unavailable.
 - **Hardened Linux `.tar.gz` Silent Self-Updater & `updateChannel` Propagation ([PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354))**:
   - Integrated the Linux portable `.tar.gz` updater (`src/daemon/linux-release-updater.mjs`) with SHA-256 verification before extraction, strict `typeFlag` symlink/hardlink/special-entry rejection, scoped PAX `x` `path=` parsing, `ELECTRON_RUN_AS_NODE=1` support, and `--target <rootDir>` pass-through to `tools/install-plugin.cjs --install`.
   - Forwarded `updateChannel` (`stable` / `beta`) cleanly across Prism Dock update checks, sidecar IPC, and GitHub release queries.
@@ -46,11 +46,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### 中文更新摘要
 
-#### Windows Watcher 彻底去常驻化、一次性 Job 脱离与 Linux / 宿主自更新加固
+#### Windows 按需零常驻辅助进程架构与 Linux / 宿主自更新加固
 - **Windows `obsidian-prism-watcher.exe` 零常驻重构**：
   - 彻底移除开机自启快捷方式（`Startup\Obsidian-Prism.lnk`）与 `--watch` 常驻进程，Windows 安装完成后保持 **0 个常驻 Watcher 进程**，仅在必要时按需拉起。
-  - 提供三大一次性辅助模式：`--once-archive`（210s 看门狗 / 180s 归档执行）、`--once-relaunch` 与 `--once-relaunch-prompt`（保留裸启 Antigravity 无 CDP 端口时的弹窗重启引导）。
-  - 实现 **双级嵌套 Job Object 脱离方案**（Level 1 `CreateProcessW` 脱离单层后若捕获子进程 Fail-Closed 退出码 `2`，自动升维至 Level 2 Explorer `SWC_DESKTOP` COM `ShellExecute` 彻底脱离宿主作业树），并支持双向 Fail-Closed 守卫与 `--once-*` 全程写入 `watch.log` 诊断；当宿主 Sidecar Job Object 内缺少可用 `watcher.exe` 时，`relaunch-helper.cjs` 直接以 `WATCHER_REQUIRED_WIN32_SIDECAR` 安全拒绝执行。
+  - 将原常驻轮询重构为三大独立一次性助手：`--once-archive`、`--once-relaunch` 与 `--once-relaunch-prompt`（保留裸启 Antigravity 无调试端口时的弹窗重启引导），仅在归档重启或裸启端口引导时按需独立拉起、完事自动退出。
+  - 内置 `210s` 超时保护（`180s` 归档执行窗口）、双向安全预检与 `--once-*` 全程 `watch.log` 诊断日志；当 Windows 缺少可用辅助程序时，`relaunch-helper.cjs` 会安全拒绝非受控重启（`WATCHER_REQUIRED_WIN32_SIDECAR`）。
 - **Linux `.tar.gz` 静默自更新器与 `updateChannel` 透传（[PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354)）**：
   - 合入 Linux 便携版自更新器（`src/daemon/linux-release-updater.mjs`），在解压前强制校验 SHA-256，严格拒收符号链接/硬链接/特殊 `typeFlag` 与越界 PAX `x` `path=`，兼容 `ELECTRON_RUN_AS_NODE=1` 并向 `install-plugin.cjs --install` 准确传递 `--target <rootDir>`。
   - 修复 Prism Dock 更新检查与守护进程 IPC 中的 `updateChannel`（`stable` / `beta`）通道透传。
@@ -69,7 +69,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Heartfelt thanks to every community contributor and feedback reporter advancing **Obsidian Prism `v1.1.0-beta.4`** (merged PRs carry `Co-authored-by` attribution and permanent credits in [`docs/CONTRIBUTORS.md`](./docs/CONTRIBUTORS.md)):
   - **Code Contributors (PRs)**: **[@wcbspp](https://github.com/wcbspp)** ([PR #440](https://github.com/RMvdesi/obsidian-prism/pull/440) · `#439`), and **[@OyatsuSuki](https://github.com/OyatsuSuki)** ([PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354)).
-  - **Bug & Localization Feedback**: **[@CNjpg-lgtm](https://github.com/CNjpg-lgtm)** (`#429`), plus community reporters for `#422` and `#438`.
+  - **Bug & Localization Feedback**: **[@simoncaoyhy2022](https://github.com/simoncaoyhy2022)** (`#438`), **[@Christina-jpg](https://github.com/Christina-jpg)** (`#422`), and **[@CNjpg-lgtm](https://github.com/CNjpg-lgtm)** (`#429`).
 
 ## [1.1.0-beta.3] - 2026-12-14
 
