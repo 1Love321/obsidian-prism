@@ -130,12 +130,14 @@ function sD(c,wp,cfg,eff){
   return out;
 }
 const isHostLight=(c)=>{try{const h=c?.doc?.documentElement;const a=h?.getAttribute?.('data-ag-cs-theme')||h?.getAttribute?.('data-ag-wp-live');if(a==='light'||a==='dark')return a==='light';}catch{}return c?.state?.theme==='light'||c?.state?.resolvedTheme==='light';};
-const isRmPaused=(c,cfg)=>{
-  if(!cfg?.enabled)return false;
-  if(c?.state?.config?.ignoreReducedMotion===true||c?.doc?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm')==='1')return false;
-  const wc=c?.win?.__agPrismWallpaper||gw('__agPrismWallpaper');
-  try{const st=Fn(wc?.getState)?wc.getState():null;if(st&&st.pausedByReducedMotion===true&&!st.ignoreReducedMotion)return true;}catch{}
-  return false;
+const getPauseMode=(c,cfg)=>{
+  if(!cfg?.enabled)return'';
+  const h=c?.doc?.documentElement,wc=c?.win?.__agPrismWallpaper||gw('__agPrismWallpaper');
+  let st=null;try{st=Fn(wc?.getState)?wc.getState():null;}catch{}
+  const motOff=Boolean(st?.pausedByMotionOff===true||h?.getAttribute?.('data-ag-cs-motion')==='off'||c?.state?.config?.motionLevel==='off');
+  const ignRm=Boolean(c?.state?.config?.ignoreReducedMotion===true||h?.getAttribute?.('data-ag-cs-ignore-rm')==='1'||st?.ignoreReducedMotion===true);
+  const sysRm=!ignRm&&Boolean(st?(st.pausedBySystemReducedMotion!==undefined?st.pausedBySystemReducedMotion:(st.pausedByReducedMotion===true&&!motOff)):false);
+  return motOff&&sysRm?'both':(motOff?'motion-off':(sysRm?'rm':''));
 };
 function apStrip(c,st,d,eff){
   if(!st)return;const sw=qs(st,tdS('master-enabled')),rb=qs(st,'.dock-reset-btn'),cs=qs(st,tdS('current-strip'));
@@ -246,8 +248,8 @@ function render(box,c){
   if(/^(?:gallery|optics|scene)$/.test(c.state?.activeSubtab||''))ui.subtab=c.state.activeSubtab;
   if(ui.subtab==='scene'&&!sn.isScene){ui.subtab='gallery';c.onSubtabChange?.('gallery');}
   const d=sD(c,wp,cfg,eff),{sc,it}=d,lb=cfg.library,mp=(a,f)=>A(a)?a.map(f):'';
-  const rmP=isRmPaused(c,cfg),hostL=isHostLight(c);
-  const sig=[nP(c.lang||c.state?.lang||''),eff,ui.localFilter,+ui.dlcOk,ui.dlcStatus||'',+sn.isScene,+rmP,+hostL,ui.steamCandidates.length,cfg.steam?.authorizedRoot||wp.steam?.authorizedRoot||'',mp(lb?.recent,(x)=>x?.id),mp(lb?.favorites,(x)=>x),mp(it,(x)=>x?.id+':'+x?.type),ui.loadErr?'err':''].join('|');
+  const rmMode=getPauseMode(c,cfg),hostL=isHostLight(c);
+  const sig=[nP(c.lang||c.state?.lang||''),eff,ui.localFilter,+ui.dlcOk,ui.dlcStatus||'',+sn.isScene,rmMode,+hostL,ui.steamCandidates.length,cfg.steam?.authorizedRoot||wp.steam?.authorizedRoot||'',mp(lb?.recent,(x)=>x?.id),mp(lb?.favorites,(x)=>x),mp(it,(x)=>x?.id+':'+x?.type),ui.loadErr?'err':''].join('|');
   if(box===ui.box&&ui.lastSub===ui.subtab&&ui.subtab==='gallery'&&!ui.loadErr&&ui.rSig===sig&&qs(box,stSel)&&qs(box,tdS('gallery-host'))&&qs(box,tdS('zone-light'))){
     setCommitted(c,wp,cfg);syncActiveSelection(c);gal()?.syncFooter?.(c,bridge);return;
   }
@@ -261,7 +263,15 @@ function render(box,c){
     if(wp.slots||wp.config){ui.hydrated=true;ui.loadErr=null;}
     else{
       ui.hydrating=true;
-      const done=(r,er)=>{ui.hydrating=false;if(r&&r.ok!==false){ui.hydrated=true;ui.loadErr=null;gal()?.onHydrated?.(c,bridge);}else ui.loadErr=er||{code:'bridge_offline'};if(ui.box)render(ui.box,c);else if(!er)c.refresh?.({preserveScroll:true});};
+      const done=(r,er)=>{
+        ui.hydrating=false;
+        if(r&&r.ok!==false){ui.hydrated=true;ui.loadErr=null;}
+        else ui.loadErr=er||{code:'bridge_offline'};
+        const activeOk=!c?.state?.activeTab||c.state.activeTab==='wallpaper';
+        const canDraw=ui.box===box&&ui.renderGen===gen&&activeOk&&c?.state?.open!==false&&!S(c?.state?.searchQuery||'').trim()&&!c?.state?.modifiedOnly;
+        if(canDraw){if(r&&r.ok!==false)gal()?.onHydrated?.(c,bridge);render(ui.box,c);}
+        else if(!ui.box&&!er&&activeOk)c.refresh?.({preserveScroll:true});
+      };
       void callWp(c,'get-state',{},{silentError:true,skipRefresh:true}).then((r)=>done(r,r&&r.ok!==false?null:r),(e)=>done(0,e));
     }
   }
@@ -316,27 +326,32 @@ function render(box,c){
   apStrip(c,stEl,d,eff);
   if(stEl?.style)Object.assign(stEl.style,{position:'relative',zIndex:'6'});
   box.appendChild(stEl);
-  if(rmP){
+  if(rmMode){
     let rmCard=null;
+    const needMot=rmMode==='motion-off'||rmMode==='both',needRm=rmMode==='rm'||rmMode==='both';
     const onResume=async()=>{
-      const h=c?.doc?.documentElement,w=c?.win||G;
-      try{h?.setAttribute?.('data-ag-cs-ignore-rm','1');}catch{}
-      if(O(c?.state?.config))c.state.config.ignoreReducedMotion=true;
+      const h=c?.doc?.documentElement,w=c?.win||G,wc=c?.win?.__agPrismWallpaper||gw('__agPrismWallpaper'),patch={};
+      if(needRm){try{h?.setAttribute?.('data-ag-cs-ignore-rm','1');}catch{}if(O(c?.state?.config))c.state.config.ignoreReducedMotion=true;patch.ignoreReducedMotion=true;}
+      if(needMot){try{h?.setAttribute?.('data-ag-cs-motion','standard');}catch{}if(O(c?.state?.config))c.state.config.motionLevel='standard';patch.motionLevel='standard';}
       if(rmCard)rmCard.hidden=true;
-      try{await Promise.resolve(c.patchConfig?.({ignoreReducedMotion:true}));}catch{}
-      try{const CE=w?.CustomEvent||(typeof CustomEvent==='function'?CustomEvent:null);w?.dispatchEvent?.(CE?new CE('ag-prism-rm-change',{detail:{ignoreReducedMotion:true}}):{type:'ag-prism-rm-change'});}catch{}
+      try{await Promise.resolve(c.patchConfig?.(patch));}catch{}
+      try{const CE=w?.CustomEvent||(typeof CustomEvent==='function'?CustomEvent:null);w?.dispatchEvent?.(CE?new CE('ag-prism-rm-change',{detail:patch}):{type:'ag-prism-rm-change',detail:patch});}catch{}
+      try{wc?.syncVideoPlayback?.();}catch{}
       c.toast?.(tx(c,'wpRmResumedToast'),'ok');
     };
+    const rTitle=rmMode==='motion-off'?tx(c,'wpMotionOffTitle',tx(c,'ovMotion','Paused (Motion off)')):tx(c,'wpRmTitle');
+    const rDesc=rmMode==='motion-off'?tx(c,'wpMotionOffDesc',`${tx(c,'appMotionLevel','Motion')}: ${tx(c,'wsOff','Off')} \u00b7 ${tx(c,'ovMotion','Paused (Motion off)')}`):(rmMode==='both'?`${tx(c,'wpRmDesc')} (${tx(c,'ovMotion','Paused (Motion off)')})`:tx(c,'wpRmDesc'));
+    const rBtn=rmMode==='motion-off'?tx(c,'wpMotionOffResumeBtn',tx(c,'wpRmResumeBtn','Enable Motion Playback')):tx(c,'wpRmResumeBtn');
     rmCard=dv(c,'dock-guide-card',[
-      dv(c,'dock-guide-head',[mk(c,'span',{class:'dock-guide-title',text:tx(c,'wpRmTitle')})]),
-      mk(c,'p',{class:'ctrl-desc',text:tx(c,'wpRmDesc')}),
-      dv(c,'dock-btn-row',[bt(c,'btn-primary dock-btn-sm',tx(c,'wpRmResumeBtn'),()=>void onResume(),'rm-resume')]),
-    ],{role:'status',...td('rm-banner')});
+      dv(c,'dock-guide-head',[mk(c,'span',{class:'dock-guide-title',text:rTitle})]),
+      mk(c,'p',{class:'ctrl-desc',text:rDesc}),
+      dv(c,'dock-btn-row',[bt(c,'btn-primary dock-btn-sm',rBtn,()=>void onResume(),'rm-resume')]),
+    ],{role:'status','data-pause-reason':rmMode,...td('rm-banner')});
     box.appendChild(rmCard);
   }
   const wEvt=c?.win||G;
   if(Fn(wEvt?.addEventListener)){
-    const onRmEvt=()=>{if(ui.box===box&&ui.renderGen===gen)render(box,c);};
+    const onRmEvt=()=>{if(ui.box===box&&ui.renderGen===gen&&(!c?.state?.activeTab||c.state.activeTab==='wallpaper'))render(box,c);};
     try{wEvt.addEventListener('ag-prism-rm-change',onRmEvt);c.onTabCleanup?.(()=>{try{wEvt.removeEventListener('ag-prism-rm-change',onRmEvt);}catch{}});}catch{}
   }
   if(ui.loadErr&&!ui.hydrated){

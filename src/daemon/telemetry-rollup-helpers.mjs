@@ -189,7 +189,22 @@ export async function resolveHeavyTrajectoryRollupRecord({
   workspace,
   diskMeta,
 }) {
-  if (diskHit?.record?.days) {
+  const peek = typeof client?.call === 'function'
+    ? await client.call('PeekContextState', { cascadeId: id }).catch(() => null)
+    : null;
+  const metaPack = (typeof client?.call === 'function' || typeof client?._fetchMetadataOnly === 'function')
+    ? await fetchFullGeneratorMetadata(client, id).catch(() => null)
+    : null;
+  const fetchedGms = Array.isArray(metaPack?.trajectory?.generatorMetadata)
+    ? metaPack.trajectory.generatorMetadata
+    : [];
+  const heavySteps = Math.max(
+    stepCount,
+    Number(peek?.stepCount || 0) || 0,
+    Number(metaPack?.numTotalSteps || 0) || 0
+  );
+  const diskSteps = Number(diskHit?.stepCount ?? diskHit?.record?.stepCount ?? 0) || 0;
+  if (fetchedGms.length === 0 && diskHit?.record?.days && diskSteps === heavySteps) {
     const cleanHeavyRec = sanitizeUsageRecord(id, diskHit.record);
     applyRecordMeta(cleanHeavyRec, workspace, effParentId, diskMeta);
     return {
@@ -202,12 +217,12 @@ export async function resolveHeavyTrajectoryRollupRecord({
       record: cleanHeavyRec,
     };
   }
-  const peek = typeof client?.call === 'function'
-    ? await client.call('PeekContextState', { cascadeId: id }).catch(() => null)
-    : null;
-  const heavySteps = Math.max(stepCount, Number(peek?.stepCount || 0) || 0);
   const heavyRec = usageCore.analyzeTrajectoryForUsage(
-    { numTotalSteps: heavySteps, trajectory: { cascadeId: id, steps: [], generatorMetadata: [] } },
+    {
+      numTotalSteps: heavySteps,
+      numTotalGeneratorMetadata: fetchedGms.length,
+      trajectory: { cascadeId: id, steps: [], generatorMetadata: fetchedGms },
+    },
     { ...summaryStub, stepCount: heavySteps },
     id
   );

@@ -36,13 +36,21 @@
 
   const isObj = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
   const isFn = (v) => typeof v === 'function';
-  const isIgnoreReducedMotion = (d, w) => Boolean(d?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm') === '1' || w?.__agPrism?.getState?.()?.cfg?.ignoreReducedMotion === true || w?.__agPrismDock?.getState?.()?.config?.ignoreReducedMotion === true);
-  const isRmActive = (d, w) => {
-    const h = d?.documentElement; if (h?.getAttribute?.('data-ag-cs-motion') === 'off') return true;
-    const fn = w?.__agPrismReducedMotion || G.__agPrismReducedMotion; if (isFn(fn)) { try { return Boolean(fn(d, w)); } catch {} }
-    if (isIgnoreReducedMotion(d, w)) return false;
-    try { return Boolean(w?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches); } catch {} return false;
+  const readHostCfg = (w, k) => w?.__agPrism?.getState?.()?.cfg?.[k] ?? w?.__agPrismDock?.getState?.()?.config?.[k];
+  const isIgnoreReducedMotion = (d, w) => Boolean(d?.documentElement?.getAttribute?.('data-ag-cs-ignore-rm') === '1' || readHostCfg(w, 'ignoreReducedMotion') === true);
+  const isMotionOff = (d, w) => {
+    const a = d?.documentElement?.getAttribute?.('data-ag-cs-motion');
+    return a === 'off' ? true : (a ? false : readHostCfg(w, 'motionLevel') === 'off');
   };
+  const isSystemReducedMotion = (d, w) => {
+    if (isIgnoreReducedMotion(d, w)) return false;
+    const g = w?.__agPrismReducedMotionGuard || G.__agPrismReducedMotionGuard, fn = w?.__agPrismReducedMotion || G.__agPrismReducedMotion;
+    if (g && fn === g.isReducedMotion && isFn(g.querySystemReducedMotion)) { try { return Boolean(g.querySystemReducedMotion(w)); } catch {} }
+    if (isFn(fn) && (!g || fn !== g.isReducedMotion)) { try { return Boolean(fn(d, w)); } catch {} }
+    try { return Boolean(w?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches); } catch {}
+    return false;
+  };
+  const isRmActive = (d, w) => isMotionOff(d, w) || d?.documentElement?.getAttribute?.('data-ag-cs-battery-saving') === '1' || isSystemReducedMotion(d, w);
   const detectL0Theme = (d) => {
     const h = d?.documentElement, b = d?.body, dt = String(h?.getAttribute?.('data-ag-cs-theme') || h?.getAttribute?.('data-theme') || b?.getAttribute?.('data-theme') || '').trim().toLowerCase();
     if (dt === 'light' || dt === 'dark') return dt;
@@ -214,30 +222,48 @@
     let destroyed = false, winBlurred = false, l1 = null, l1Factory = null, l1Hash = '', rtReq = false, pendHot = false, pendCfg = null, lastError = '', lastConfigMutSeq = -1, lastConfigMutEpoch = '', applyEpoch = 0;
     try { if (isFn(doc.hasFocus) && doc.hasFocus() === false) winBlurred = true; } catch {}
 
-    let l0Root = null, l0Dim = null, l0Media = null, l0Tag = '', l0Src = '', l0Sheet = null;
+    let l0Root = null, l0Dim = null, l0Media = null, l0Tag = '', l0Src = '', l0Sheet = null, l0VisBound = false, l0BlurBound = false;
+
+    const shouldPauseL0 = () => {
+      if (destroyed || !state.enabled || isHole() || doc.hidden || isRmActive(doc, win)) return true;
+      const html = doc.documentElement;
+      if (html && isFn(html.getAttribute) && html.getAttribute('data-ag-pp-open') === '1' && /^(performance|eco)$/.test(String(html.dataset?.agCsPerfMode || html.getAttribute('data-ag-cs-perf-mode') || '').trim().toLowerCase())) return true;
+      return Boolean(state.pauseOnBlur !== false && (winBlurred || html?.getAttribute?.('data-ag-cs-win-blur') === '1'));
+    };
+    const syncL0Video = () => { if (!destroyed && !l1 && l0Tag === 'VIDEO' && l0Media) { if (shouldPauseL0()) l0Media.pause?.(); else l0Media.play?.()?.catch?.(() => {}); } };
+    const onL0Vis = () => syncL0Video(), onL0Blur = () => { winBlurred = true; syncL0Video(); }, onL0Focus = () => { winBlurred = false; syncL0Video(); };
+    const setL0Blur = (on) => {
+      if (l0BlurBound === on) return;
+      l0BlurBound = on;
+      const m = on ? 'addEventListener' : 'removeEventListener';
+      try { win[m]?.('blur', onL0Blur); win[m]?.('focus', onL0Focus); } catch {}
+    };
+    function unbindL0Listeners() {
+      if (l0VisBound) { l0VisBound = false; try { doc.removeEventListener?.('visibilitychange', onL0Vis); } catch {} }
+      setL0Blur(false);
+    }
+    function syncL0Listeners() {
+      if (destroyed || l1 || !l0Root || !state.enabled) { unbindL0Listeners(); return; }
+      if (!l0VisBound) { l0VisBound = true; try { doc.addEventListener?.('visibilitychange', onL0Vis); } catch {} }
+      setL0Blur(state.pauseOnBlur !== false);
+    }
 
     const notify = () => { const snap = getState(); for (const fn of subs) { try { fn(snap); } catch {} } };
     const emitL0Vars = (on) => { try { const CE = win.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null), d = { detail: on ? { tint: '1', l0: true } : { tint: '0', persona: null, overlayBg: '', overlayFg: '', l0: true } }; win.dispatchEvent?.(CE ? new CE('ag-prism-wp-vars-updated', d) : { type: 'ag-prism-wp-vars-updated', ...d }); } catch {} };
     const isHole = () => Boolean(doc.body && (doc.body.getAttribute?.('data-has-browser-hole') === 'true' || doc.body.getAttribute?.('data-has-drawer-browser-hole') === 'true'));
-    const detectSlotKey = () => 'dark';
     const getEffSlot = () => 'dark';
     const getFactory = () => win?.__agPrismWallpaperRuntimeFactory || G.__agPrismWallpaperRuntimeFactory || bundledRuntimeFactory;
 
     function detachL0Sheet() {
       if (!l0Sheet) return;
-      const target = l0Sheet;
-      l0Sheet = null;
-      try {
-        if (doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) {
-          doc.adoptedStyleSheets = Array.from(doc.adoptedStyleSheets).filter((s) => s !== target);
-        }
-      } catch {}
+      const t = l0Sheet; l0Sheet = null;
+      try { if (doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) doc.adoptedStyleSheets = Array.from(doc.adoptedStyleSheets).filter((s) => s !== t); } catch {}
     }
 
     function ensureL0Style() {
       try {
         const SC = win.CSSStyleSheet || (typeof CSSStyleSheet === 'function' ? CSSStyleSheet : null);
-        if (SC && isFn(SC.prototype?.replaceSync) && 'adoptedStyleSheets' in doc && doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) {
+        if (SC && isFn(SC.prototype?.replaceSync) && doc.adoptedStyleSheets && isFn(doc.adoptedStyleSheets[Symbol.iterator])) {
           if (!l0Sheet) {
             const s = new SC(); s.__agWpSheet = 1; s.replaceSync(L0_FALLBACK_CSS);
             const cur = Array.from(doc.adoptedStyleSheets);
@@ -255,6 +281,7 @@
     }
 
     function unmountL0(rmStyle) {
+      unbindL0Listeners();
       if (l0Media) { if (l0Tag === 'VIDEO') releaseVideoElement(l0Media); try { l0Media.remove?.(); } catch {} }
       l0Media = null; l0Tag = ''; l0Src = ''; l0Dim = null;
       if (l0Root) { try { l0Root.remove?.(); } catch {} l0Root = null; }
@@ -328,15 +355,9 @@
         if (typeof state.convOverlay === 'number') doc.body.style.setProperty?.('--ag-prism-wp-conv-scrim', `${Math.round(state.convOverlay * 100)}%`);
         else doc.body.style.removeProperty?.('--ag-prism-wp-conv-scrim');
       }
-      const ppOpen = Boolean(
-        html && isFn(html.getAttribute) && html.getAttribute('data-ag-pp-open') === '1' &&
-        /^(performance|eco)$/.test(String(html.dataset?.agCsPerfMode || html.getAttribute('data-ag-cs-perf-mode') || '').trim().toLowerCase())
-      );
       l0Root.hidden = hole;
-      if (wantTag === 'VIDEO' && l0Media) {
-        if (hole || doc.hidden || ppOpen || isRmActive(doc, win) || (state.pauseOnBlur !== false && winBlurred)) l0Media.pause?.();
-        else l0Media.play?.()?.catch?.(() => {});
-      }
+      syncL0Listeners();
+      syncL0Video();
       emitL0Vars(!hole);
       notify();
     }
@@ -352,8 +373,8 @@
     function ensureL1() {
       if (destroyed) return null;
       const f = getFactory();
-      if (isFn(f)) { attachRuntimeModules(f); return l1; }
-      if (l1) return l1;
+      if (isFn(f)) { attachRuntimeModules(f); if (l1) unbindL0Listeners(); return l1; }
+      if (l1) { unbindL0Listeners(); return l1; }
       if (state.enabled && !rtReq && bridge.isOnline()) {
         rtReq = true;
         const onFb = () => { rtReq = false; if (!destroyed && !l1 && pendHot && state.enabled) { pendHot = false; pendCfg = null; renderL0(); } };
@@ -494,17 +515,25 @@
       return bridge.resetMediaPreset({ slot: 'dark', ...(mk ? { mediaKey: mk } : {}) });
     }
 
+    const getRmFlags = () => {
+      const live = Boolean(state.enabled && !destroyed);
+      return {
+        pausedByReducedMotion: Boolean(live && isRmActive(doc, win)),
+        pausedByMotionOff: Boolean(live && isMotionOff(doc, win)),
+        pausedBySystemReducedMotion: Boolean(live && isSystemReducedMotion(doc, win)),
+        ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
+      };
+    };
+
     function getState() {
       if (l1) return l1.getState();
-      const slotKey = detectSlotKey(), eff = getEffSlot(), slot = state.slots[eff] || state.slots.dark;
+      const eff = getEffSlot(), slot = state.slots[eff] || state.slots.dark;
       return {
-        ...state, activeSlotKey: slotKey, effectiveSlotKey: eff, adaptiveTint: state.adaptiveTint !== false,
+        ...state, activeSlotKey: eff, effectiveSlotKey: eff, adaptiveTint: state.adaptiveTint !== false,
         activeSlot: slot, mediaKey: computeMediaKey(slot, eff),
         stage: slot.stage || 'melt', scene: 'conv', narrow: false, focalPoint: { fx: 0.5, fy: 0.42 },
         renderMode: l0Media ? 'http' : 'idle', lastError, holeHidden: isHole(),
-        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused),
-        pausedByReducedMotion: Boolean(state.enabled && !destroyed && isRmActive(doc, win)),
-        ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
+        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused), ...getRmFlags(),
         hasObjectUrl: false, bridgeOnline: bridge.isOnline(), peekActive: false, splitActive: false, splitPct: 50,
       };
     }
@@ -517,10 +546,8 @@
         lastError, mediaTag: l0Tag, mediaKey: computeMediaKey(state.slots[eff] || state.slots.dark, eff),
         hasRoot: Boolean(l0Root?.parentElement), hasStyle: Boolean(l0Sheet || doc.getElementById?.(STYLE_ID)),
         hasPlaque: false, hasPulseLine: false, holeHidden: isHole(),
-        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused),
-        pausedByReducedMotion: Boolean(state.enabled && !destroyed && isRmActive(doc, win)),
-        ignoreReducedMotion: isIgnoreReducedMotion(doc, win),
-        hasObjectUrl: false, activeObjectUrl: '', listenersBound: false,
+        videoPaused: Boolean(l0Media && l0Tag === 'VIDEO' && l0Media.paused), ...getRmFlags(),
+        hasObjectUrl: false, activeObjectUrl: '', listenersBound: Boolean(l0VisBound || l0BlurBound),
       };
     }
 
@@ -534,14 +561,14 @@
       try { if ('__agPrismWallpaperHud' in G) G.__agPrismWallpaperHud = null; } catch {}
       const hadL1 = Boolean(l1);
       if (l1) { l1.destroy(); l1 = l1Factory = null; l1Hash = ''; }
-      unmountL0(!hadL1); bridge.dispose();
+      unbindL0Listeners(); unmountL0(!hadL1); bridge.dispose();
     }
 
     const api = {
       sync, refresh, applyConfig, resetMutSeq, previewVisualVars, resetMediaPreset,
       syncHoleAvoidance: () => (l1 ? l1.syncHoleAvoidance() : isHole()),
-      syncVideoPlayback: () => { if (l1) l1.syncVideoPlayback(); else if (state.enabled && !pendHot) renderL0(); },
-      shouldPauseVideo: () => (l1 ? l1.shouldPauseVideo() : true),
+      syncVideoPlayback: () => { if (l1) l1.syncVideoPlayback(); else if (state.enabled && !pendHot) { if (l0Root) syncL0Video(); else renderL0(); } },
+      shouldPauseVideo: () => (l1 ? l1.shouldPauseVideo() : shouldPauseL0()),
       setPeek: (a) => (ensureL1() ? l1.setPeek(a) : false),
       setSplit: (a, p) => (ensureL1() ? l1.setSplit(a, p) : false),
       openHud, handleCommand, attachRuntimeModules, attachProceduralEngine,
@@ -553,7 +580,7 @@
 
   let exported = {
     WALLPAPER_ROOT_ID: ROOT_ID, WALLPAPER_STYLE_ID: STYLE_ID, WALLPAPER_HTML_ATTR: HTML_ATTR, WALLPAPER_CSS: L0_FALLBACK_CSS,
-    computeMediaKey, normalizeWallpaperConfig, createWallpaperBridge, createWallpaperClient, releaseVideoElement, isIgnoreReducedMotion,
+    computeMediaKey, normalizeWallpaperConfig, createWallpaperBridge, createWallpaperClient, releaseVideoElement, isIgnoreReducedMotion, isMotionOff, isSystemReducedMotion,
   };
 
   if (typeof module === 'object' && module.exports && isFn(require)) {
@@ -562,9 +589,8 @@
     const pM = require('./home-plaque.js'), prM = require('./wallpaper-procedural.js'), rtM = require('./wallpaper-runtime.js');
     bundledRuntimeFactory = rtM.createWallpaperRuntime;
     exported = {
-      ...cM, ...dM, ...tM, ...csM, ...lM, ...lvM, ...pM,
-      WALLPAPER_PROCEDURAL: prM, computeMediaKey: dM.computeMediaKey, normalizeWallpaperConfig,
-      createWallpaperBridge, createWallpaperClient, createWallpaperRuntime: rtM.createWallpaperRuntime, releaseVideoElement, isIgnoreReducedMotion,
+      ...exported, ...cM, ...dM, ...tM, ...csM, ...lM, ...lvM, ...pM,
+      WALLPAPER_PROCEDURAL: prM, computeMediaKey: dM.computeMediaKey, createWallpaperRuntime: rtM.createWallpaperRuntime,
     };
     module.exports = exported;
   }

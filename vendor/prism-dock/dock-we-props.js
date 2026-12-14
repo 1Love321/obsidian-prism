@@ -496,33 +496,37 @@
       const e = obj(env) ? env : {};
       const hasEnvFlags = e.weFound !== undefined || e.ffmpegFound !== undefined || e.readyToRender !== undefined;
       if (!hasEnvFlags) { vis(envBadge, false); vis(depGuide, false); return; }
-      const missWe = e.weFound === false, missFf = e.ffmpegFound === false, ready = e.readyToRender === true || (!missWe && !missFf);
+      const missWe = e.weFound === false, missFf = e.ffmpegFound === false;
+      const ready = e.readyToRender === true || (e.readyToRender !== false && !missWe && !missFf);
       envBadge.className = ready ? 'micro-badge is-ok' : 'micro-badge is-warn';
       envBadge.textContent = tx(ctx, ready ? 'wpDepReadyBadge' : 'wpDepMissingBadge');
       vis(envBadge, true);
       if (ready) { clr(depGuide); vis(depGuide, false); return; }
       clr(depGuide);
-      const tKey = missWe ? 'wpDepWeTitle' : 'wpDepFfmpegTitle';
-      const dKey = missWe ? 'wpDepWeDesc' : 'wpDepFfmpegDesc';
-      const cmd = installCmdFor(e.platform);
-      const acts = [];
-      if (missFf) {
-        acts.push(bt(ctx, 'btn-primary dock-btn-sm', tx(ctx, 'wpDepCopyCmdBtn'), () => void copyCmdText(cmd), { 'data-testid': 'prism-we-copy-cmd' }));
+      const isCapGap = !missWe && !missFf, unsup = e.supported === false, caps = [];
+      if (isCapGap && !unsup) {
+        if (e.preferredEncoder === null || (obj(e.encoders) && !e.encoders.h264_nvenc && !e.encoders.libx264)) caps.push('H.264');
+        if (obj(e.captureModes) && e.captureModes.gdigrab === false) caps.push('gdigrab');
       }
+      const tTxt = tx(ctx, missWe ? 'wpDepWeTitle' : (missFf ? 'wpDepFfmpegTitle' : 'wpDepCapTitle'), tx(ctx, 'wpDepMissingBadge', 'Render Setup Incomplete'));
+      const capFb = unsup ? tx(ctx, 'wpSceneDlcWinOnly', 'Windows only.') : (caps.length ? `FFmpeg lacks ${caps.join(', ')}. Update FFmpeg and ${tx(ctx, 'wpDepRecheckBtn', 'Recheck')}.` : tx(ctx, 'wpDepFfmpegDesc'));
+      const dTxt = missWe ? tx(ctx, 'wpDepWeDesc') : (missFf ? tx(ctx, 'wpDepFfmpegDesc') : tx(ctx, 'wpDepCapDesc', capFb));
+      const cmd = installCmdFor(e.platform), showCmd = missFf || (isCapGap && !unsup), acts = [];
+      if (showCmd) acts.push(bt(ctx, 'btn-primary dock-btn-sm', tx(ctx, 'wpDepCopyCmdBtn'), () => void copyCmdText(cmd), { 'data-testid': 'prism-we-copy-cmd' }));
       const reBtn = bt(ctx, 'btn-subtle dock-btn-sm', tx(ctx, 'wpDepRecheckBtn'), async () => {
         if (reBtn.disabled) return;
         reBtn.disabled = true; reBtn.textContent = tx(ctx, 'wpDepRechecking');
         try {
-          const nextEnv = await wp('we-scene-env', {}, Q);
+          const nextEnv = await wp('we-scene-env', { force: true }, Q);
           if (!dead) paintDepEnv(nextEnv);
         } catch {
           if (!dead) { reBtn.disabled = false; reBtn.textContent = tx(ctx, 'wpDepRecheckBtn'); }
         }
       }, { 'data-testid': 'prism-we-recheck-env' });
       acts.push(reBtn);
-      depGuide.appendChild(dv(ctx, 'dock-guide-head', [sp(ctx, 'dock-guide-title', tx(ctx, tKey)), sp(ctx, 'micro-badge is-warn', tx(ctx, 'wpDepMissingBadge'))]));
-      depGuide.appendChild(dv(ctx, 'ctrl-desc', null, { text: tx(ctx, dKey) }));
-      if (missFf) depGuide.appendChild(dv(ctx, 'dock-guide-cmd', null, { text: cmd, 'data-testid': 'prism-we-install-cmd' }));
+      depGuide.appendChild(dv(ctx, 'dock-guide-head', [sp(ctx, 'dock-guide-title', tTxt), sp(ctx, 'micro-badge is-warn', tx(ctx, 'wpDepMissingBadge'))]));
+      depGuide.appendChild(dv(ctx, 'ctrl-desc', null, { text: dTxt }));
+      if (showCmd) depGuide.appendChild(dv(ctx, 'dock-guide-cmd', null, { text: cmd, 'data-testid': 'prism-we-install-cmd' }));
       depGuide.appendChild(dv(ctx, 'dock-btn-row', acts));
       vis(depGuide, true);
     };

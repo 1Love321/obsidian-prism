@@ -2678,3 +2678,71 @@ test('wallpaper reconnect: configMutEpoch & sync({ resetMutSeq: true }) prevent 
   const rtSrc = fs.readFileSync(path.join(wpDir, 'wallpaper-runtime.js'), 'utf8');
   assert.ok(rtSrc.includes('lastConfigMutEpoch') && rtSrc.includes('resetMutSeq()'), 'wallpaper-runtime must handle configMutEpoch and resetMutSeq()');
 });
+
+test('Slice 3 A4 backend: we-scene-env { force: true } bypasses 30s cachedEnv via { forceRefresh: true }', async () => {
+  const { createWeBridgeService } = await import('../src/daemon/wallpaper-we-bridge.mjs');
+  const { createWeSceneRpcHelper } = await import('../src/daemon/wallpaper-we-scene-rpc.mjs');
+  const tmpDir = mkTempDir('prism-wp-a4-');
+  try {
+    let probeCalls = 0;
+    const seenOpts = [];
+    const bridge = createWeBridgeService({
+      baseDir: tmpDir,
+      detectEnvironmentImpl: async (opts) => {
+        probeCalls += 1;
+        seenOpts.push(opts);
+        return {
+          supported: true,
+          platform: 'win32',
+          weFound: true,
+          ffmpegFound: true,
+          readyToRender: probeCalls >= 2,
+          preferredEncoder: probeCalls >= 2 ? 'libx264' : null,
+          encoders: { h264_nvenc: false, libx264: probeCalls >= 2 },
+          captureModes: { gdigrab: true, liveWgc: false },
+          probeSeq: probeCalls,
+        };
+      },
+    });
+
+    const helper = createWeSceneRpcHelper({
+      baseDir: tmpDir,
+      dlcDir: path.join(tmpDir, 'dlc'),
+      renderedCacheDir: path.join(tmpDir, 'rendered-cache'),
+      platform: 'win32',
+      weBridge: bridge,
+      getConfig: () => ({}),
+      getConfigSync: () => ({}),
+      getSteamCache: () => ({}),
+      scanSteamLibrary: async () => ({ items: [] }),
+      normalizeSlotName: () => 'dark',
+      savePatch: async () => ({ ok: true }),
+      isDisposed: () => false,
+    });
+
+    const r1 = await helper.handleAction('we-scene-env', {});
+    assert.equal(r1.ok, true);
+    assert.equal(r1.readyToRender, false);
+    assert.equal(probeCalls, 1);
+
+    // Without force, 30s cache returns cachedEnv without re-probing
+    const rCached = await helper.handleAction('we-scene-env', {});
+    assert.equal(rCached.readyToRender, false);
+    assert.equal(probeCalls, 1, 'cached we-scene-env must not re-probe within TTL');
+
+    // With { force: true }, RPC passes { forceRefresh: true } to bypass cachedEnv
+    const rForced = await helper.handleAction('we-scene-env', { force: true });
+    assert.equal(rForced.ok, true);
+    assert.equal(rForced.readyToRender, true);
+    assert.equal(probeCalls, 2, 'we-scene-env { force: true } must bypass cachedEnv');
+    assert.equal(seenOpts[1]?.forceRefresh, true);
+
+    // Direct bridge call with { force: true } also bypasses cache
+    const rDirect = await bridge.detectEnvironment({ force: true });
+    assert.equal(rDirect.probeSeq, 3);
+    assert.equal(probeCalls, 3);
+    assert.equal(seenOpts[2]?.forceRefresh, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

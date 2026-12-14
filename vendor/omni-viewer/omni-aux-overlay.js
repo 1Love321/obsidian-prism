@@ -244,16 +244,16 @@
       }
     }
 
-    function measureFloatingComposerOverlay(hostRect) {
-      if (!D || !hostRect || !(hostRect.width > 0) || !(hostRect.height > 0)) return { inset: 0, cutoutRect: null };
+    function readFloatingComposerRect() {
+      if (!D) return null;
       const host = D.querySelector?.('[data-testid="aux-pane-floating-composer-host"]');
-      if (!host) return { inset: 0, cutoutRect: null };
+      if (!host) return null;
       const presence = host.querySelector?.('[data-testid="aux-pane-floating-composer-presence"]');
-      if (presence && presence.getAttribute?.('data-visible') === 'false') return { inset: 0, cutoutRect: null };
-      const nodes = [];
+      if (presence && presence.getAttribute?.('data-visible') === 'false') return null;
+      const nodes = new Set();
       const base = (presence && presence.firstElementChild) || host.firstElementChild || host;
-      if (base) nodes.push(base);
-      host.querySelectorAll?.('[role="listbox"], [role="menu"]')?.forEach?.((el) => nodes.push(el));
+      if (base) nodes.add(base);
+      host.querySelectorAll?.('[role="listbox"], [role="menu"]')?.forEach?.((el) => { if (el) nodes.add(el); });
       let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
       for (const el of nodes) {
         const r = el?.getBoundingClientRect?.();
@@ -263,18 +263,21 @@
         if (r.right > maxR) maxR = r.right;
         if (r.bottom > maxB) maxB = r.bottom;
       }
-      if (!Number.isFinite(minL) || maxR <= minL || maxB <= minT) return { inset: 0, cutoutRect: null };
-      const cr = { left: minL, top: minT, right: maxR, bottom: maxB, width: maxR - minL, height: maxB - minT };
-      const overlapX = Math.min(hostRect.right, cr.right) - Math.max(hostRect.left, cr.left);
-      const overlapY = Math.min(hostRect.bottom, cr.bottom) - Math.max(hostRect.top, cr.top);
-      if (overlapX <= 0 || overlapY <= 0) return { inset: 0, cutoutRect: null };
-      const inset = Math.max(0, Math.round(hostRect.bottom - cr.top));
-      return { inset, cutoutRect: cr };
+      if (!Number.isFinite(minL) || maxR <= minL || maxB <= minT) return null;
+      return { left: minL, top: minT, right: maxR, bottom: maxB, width: maxR - minL, height: maxB - minT };
     }
 
-    function syncFloatingComposerInset(rec, hostRect) {
+    function computeFloatingComposerInset(hostRect, cr) {
+      if (!cr || !hostRect || !(hostRect.width > 0) || !(hostRect.height > 0)) return 0;
+      const overlapX = Math.min(hostRect.right, cr.right) - Math.max(hostRect.left, cr.left);
+      const overlapY = Math.min(hostRect.bottom, cr.bottom) - Math.max(hostRect.top, cr.top);
+      if (overlapX <= 0 || overlapY <= 0) return 0;
+      return Math.max(0, Math.round(hostRect.bottom - cr.top));
+    }
+
+    function applyFloatingComposerInset(rec, hostRect, cr) {
       if (!rec) return;
-      const { inset } = measureFloatingComposerOverlay(hostRect);
+      const inset = computeFloatingComposerInset(hostRect, cr);
       if (rec.floatingComposerInset !== inset) {
         rec.floatingComposerInset = inset;
         if (rec.iframe?.contentWindow && rec.activeMode === 'workbench') {
@@ -288,10 +291,27 @@
       if (!mountedAuxSwitches.size) return;
       const list = Array.from(mountedAuxSwitches);
       const rects = new Array(list.length);
+      const scopedParents = new Array(list.length);
+      const portalRects = new Map();
+      let hasVisible = false;
+      // Read phase FIRST: host rects, unique scoped portal rects, and floating composer bounds before ANY style write
       for (let i = 0; i < list.length; i++) {
         const h = list[i].hostEl;
-        rects[i] = h && h.isConnected && typeof h.getBoundingClientRect === 'function' ? h.getBoundingClientRect() : null;
+        const r = h && h.isConnected && typeof h.getBoundingClientRect === 'function' ? h.getBoundingClientRect() : null;
+        rects[i] = r;
+        if (r && r.width > 0 && r.height > 0) {
+          hasVisible = true;
+          const layer = list[i].layer;
+          const parentEl = layer?.parentElement;
+          const isScoped = parentEl?.getAttribute?.('data-ag-prism-aux-portal') === '1';
+          scopedParents[i] = isScoped ? parentEl : null;
+          if (isScoped && !portalRects.has(parentEl)) {
+            portalRects.set(parentEl, typeof parentEl.getBoundingClientRect === 'function' ? parentEl.getBoundingClientRect() : null);
+          }
+        }
       }
+      const composerCutoutRect = hasVisible ? readFloatingComposerRect() : null;
+      // Write phase SECOND: apply all layer styles cleanly with zero interleaved reads
       for (let i = 0; i < list.length; i++) {
         const rec = list[i];
         const layer = rec.layer;
@@ -300,16 +320,15 @@
         if (!r || !(r.width > 0) || !(r.height > 0)) {
           layer.style.display = 'none';
         } else {
-          const parentEl = layer.parentElement;
-          const isScoped = parentEl?.getAttribute?.('data-ag-prism-aux-portal') === '1';
-          const pr = isScoped && typeof parentEl.getBoundingClientRect === 'function' ? parentEl.getBoundingClientRect() : null;
-          layer.style.position = isScoped ? 'absolute' : 'fixed';
+          const scopedParent = scopedParents[i];
+          const pr = scopedParent ? portalRects.get(scopedParent) : null;
+          layer.style.position = scopedParent ? 'absolute' : 'fixed';
           layer.style.display = 'flex';
           layer.style.left = `${Math.round(r.left - (pr ? pr.left : 0))}px`;
           layer.style.top = `${Math.round(r.top - (pr ? pr.top : 0))}px`;
           layer.style.width = `${Math.round(r.width)}px`;
           layer.style.height = `${Math.round(r.height)}px`;
-          syncFloatingComposerInset(rec, r);
+          applyFloatingComposerInset(rec, r, composerCutoutRect);
         }
       }
     }

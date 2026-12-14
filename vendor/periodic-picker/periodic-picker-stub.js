@@ -20,10 +20,12 @@ else{if(ic&&ic.parentNode===e?ic.nextSibling!==b:e.firstChild!==b)(rf?e.insertBe
 sa(b,'data-symbol',sym);z?sa(b,'data-z',z):b.removeAttribute('data-z');orch?sa(b,'data-aux-id','orchestrator'):b.removeAttribute('data-aux-id');
 }catch{}}},
 sc=()=>!st&&!up()&&!tm&&(tm=R.setTimeout(paint,99)),
-onR=(ev)=>{const p=R[P];if(p&&(p.releasedAt||=Date.now())-p.pointerDownAt<260){p.releasedEarly=true;p.autoOpen=false;p.relEv={clientX:ev?.clientX||0,clientY:ev?.clientY||0,pointerId:ev?.pointerId??1,pointerType:ev?.pointerType||'mouse'}}},
-onA=(tp)=>(ev)=>{if(ev.button||ev.ctrlKey||ev.metaKey||ev.altKey||ev.shiftKey)return;if(tp==='keydown'&&(ev.isComposing||ev.keyCode===229||!/^(Enter| |ArrowD)/.test(ev.key)))return;const tr=fT(ev),nw=Date.now();if(!tr||(tp!=='pointerdown'&&nw-la<2e3))return;la=nw;if(tp==='pointerdown')R[P]={trigger:tr,pointerDownAt:nw,autoOpen:true};R.__agPrismSetting?.(`{"action":"request-periodic-picker","reason":"${tp}"}`)},
+mId=(p,e)=>p&&(p.pointerId==null||e?.pointerId==null||e.pointerId===p.pointerId),
+onC=(e)=>{mId(R[P],e)&&delete R[P]},
+onR=(e)=>{const p=R[P];mId(p,e)&&(p.releasedAt||=Date.now())-p.pointerDownAt<260&&(p.releasedEarly=!0,p.autoOpen=!1,p.relEv={clientX:e?.clientX||0,clientY:e?.clientY||0,pointerId:e?.pointerId??1,pointerType:e?.pointerType||'mouse'})},
+onA=(tp)=>(ev)=>{if(ev.button||ev.ctrlKey||ev.metaKey||ev.altKey||ev.shiftKey)return;if(tp==='keydown'&&(ev.isComposing||ev.keyCode===229||!/^(Enter| |ArrowD)/.test(ev.key)))return;const tr=fT(ev),nw=Date.now();if(!tr||(tp!=='pointerdown'&&nw-la<2e3))return;la=nw;if(tp==='pointerdown')R[P]={trigger:tr,pointerDownAt:nw,pointerId:ev?.pointerId,autoOpen:true};R.__agPrismSetting?.(`{"action":"request-periodic-picker","reason":"${tp}"}`)},
 evs=['pointerdown','click','keydown'].map(k=>[k,onA(k)]),
-bind=(on)=>{const fn=on?'addEventListener':'removeEventListener';for(const[k,h]of evs)D[fn](k,h,true);D[fn]('pointerup',onR,true);D[fn]('pointercancel',onR,true);R[fn]?.('popstate',sc)},
+bind=(on)=>{const fn=on?'addEventListener':'removeEventListener';for(const[k,h]of evs)D[fn](k,h,true);D[fn]('pointerup',onR,true);D[fn]('pointercancel',onC,true);R[fn]?.('popstate',sc)},
 destroy=(kp)=>{if(st)return 1;st='destroyed';R.clearTimeout(tm);bind(0);un?.();if(!kp&&!R[F])D.querySelectorAll('.'+C).forEach(n=>n.remove());delete R[K];return 1},
 api={destroy,onHostTriggerChanged:sc,getStatus:()=>({status:st||'stub',mode:st==='upgraded'?'on':st?'off':'stub'})};
 if(!D?.addEventListener||R[F])return(st=R[F]?'upgraded':'off'),api;

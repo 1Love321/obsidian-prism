@@ -7,6 +7,8 @@
 
  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true'], ['data-ag-owned', '1'], ['data-ag-cf-inline', '1']];
  const USER_EXCL = '[data-testid="user-message-media-scroll"],[data-testid="user-message"],[data-testid="user-message-bubble"]';
+ const OWN_EXCL = '[data-ag-owned="1"],.ag-cf-gallery,.agy-ema-sticker';
+ const MCF_EXCL = '[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"],' + OWN_EXCL;
  const PILL_SEL = '.inline-pill[data-uri],.inline-pill[title],button.inline-pill,[data-testid="entity-pill"],a[href]';
  const STEP_PILL_SEL = '[data-testid="view-file-step"],[data-testid="tool-call-row"],[data-ag-tool-row="1"],[data-testid="entity-pill"],button.inline-pill,.inline-pill[data-uri],.inline-pill[title],a[href]';
  const COLLAPSIBLE_PROSE_SEL = '[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"],[data-testid="planner-response-text"],[data-testid="agent-response"]';
@@ -48,9 +50,11 @@
   const bareRe = galMod?.BARE_IMG_RE || /(?:[A-Za-z]:[\\/][^\s<>"'|?*:\r\n]+\.(?:png|jpe?g|webp|gif|bmp|avif|svg))/gi;
   const extractMeta = galMod?.extractMetaCandidates || null;
 
-  let dead = false, hoverTimer = 0, hideTimer = 0, hoverPop = null, hoverTarget = null, hoverHost = null, activeHoverPill = null;
+  let dead = false, hoverTimer = 0, hideTimer = 0, hoverPop = null, hoverTarget = null, hoverHost = null, activeHoverPill = null, prevTurns = [];
   const blockCards = new WeakMap(), mountedCards = new Set(), pillItems = new WeakMap(), settledTurns = new WeakMap();
   const ioImgSrc = new WeakMap(), ioCardMap = new WeakMap(), ioLazyTasks = new WeakMap(), stepStrips = new WeakMap();
+  const dropCard = (c) => { mountedCards.delete(c); if (io && ioCardMap.has(c)) { ioCardMap.delete(c); try { io.unobserve(c); } catch {} } };
+  const pruneMountedCards = () => { for (const c of mountedCards) if (!c || c.isConnected === false) dropCard(c); };
 
   const IO = win?.IntersectionObserver || (typeof IntersectionObserver === 'function' ? IntersectionObserver : null);
   const io = IO ? new IO((entries) => {
@@ -103,6 +107,14 @@
    if (!ws) ws = String(doc?.documentElement?.getAttribute?.('data-workspace-root') || '').trim();
    if (!ws) try { ws = String(win?.__agPrismOmni?.getState?.()?.workspaceRoot || '').trim(); } catch {}
    return ws;
+  }
+
+  function pathIdOf(r, w) {
+   const s = String(r || '').trim(); if (!s) return '';
+   if (isStaticUrl(s)) return 'u:' + s.replace(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i, '').split(/[?#]/)[0];
+   if (!isLocalImg(s)) return '';
+   let p = canonPath(s).replace(/^\.\//, ''), wr = w ? canonPath(w).replace(/\/+$/, '') : '', inWs = Boolean(wr && p.startsWith(wr + '/'));
+   if (inWs) p = p.slice(wr.length + 1); return (inWs || p.includes('/')) ? 'p:' + p : '';
   }
 
   function makeItem(rawPath, wsRoot, sourceEl, cid) {
@@ -309,6 +321,7 @@
      const u = item.thumbUrl || item.fullUrl || '';
      if (u && !/["'()\r\n]/.test(u)) {
       pillEl.setAttribute?.('data-ag-cf-mini', '1');
+      if (u.startsWith('blob:')) pillEl.setAttribute?.('data-ag-cf-mini-blob', u); else pillEl.removeAttribute?.('data-ag-cf-mini-blob');
       try { pillEl.style?.setProperty?.('--ag-cf-mini-thumb', `url("${u}")`); } catch {}
      }
     });
@@ -478,7 +491,7 @@
     const found = scanElImages(step, turnEl, cid, wsRoot, eager, nodeItemsMap, candPush);
     const prev = stepStrips.get(step);
     if (!found.length) {
-     if (prev?.strip) { try { prev.strip.remove(); } catch {} mountedCards.delete(prev.strip); stepStrips.delete(step); }
+     if (prev?.strip) { try { prev.strip.remove(); } catch {} dropCard(prev.strip); stepStrips.delete(step); }
      continue;
     }
     const sig = found.map((c) => c.canonKey).join('|');
@@ -583,135 +596,113 @@
   const turnCacheKey = (turnEl, langKey, eager) => langKey + ':' + (eager ? 1 : 0) + ':' + (turnEl.children?.length || 0) + ':' + (turnEl.getElementsByTagName?.('a')?.length || 0) + ':' + (turnEl.getElementsByTagName?.('button')?.length || 0) + ':' + (turnEl.getElementsByTagName?.('img')?.length || 0);
 
   function syncTurns(turns, opts = {}) {
-   const excludeMap = new Map();
-   const preScannedMap = opts?.preScannedMap instanceof Map ? opts.preScannedMap : new Map();
-   excludeMap.preScannedMap = preScannedMap;
+   const excludeMap = new Map(), preMap = opts?.preScannedMap instanceof Map ? opts.preScannedMap : new Map();
+   excludeMap.preScannedMap = preMap;
    if (dead || !Array.isArray(turns)) return excludeMap;
-   ensureHoverDelegation();
-   const langKey = String(getLang() || 'en');
-   const activeTurn = resolveActiveTurn(turns, opts);
-   const dirtyTurns = opts?.dirtyTurns || null;
-   const bridge = win?.__agPrismHostLsBridge;
+   pruneMountedCards(); ensureHoverDelegation();
+   const lK = String(getLang() || 'en'), act = resolveActiveTurn(turns, opts), dirty = opts?.dirtyTurns || null, br = win?.__agPrismHostLsBridge;
+   const sameT = Boolean(dirty && prevTurns.length === turns.length && turns.every((el, idx) => el === prevTurns[idx]));
+   prevTurns = turns.slice();
+   const ga = (e, k) => String(e.getAttribute?.(k) || '').trim(), lc = (s) => (s ? String(s).toLowerCase() : '');
    for (let t = 0; t < turns.length; t++) {
     const turnEl = turns[t], fromEnd = turns.length - 1 - t, eager = fromEnd < AUTO_EXPAND_TURNS;
     if (!turnEl || turnEl.closest?.(USER_EXCL)) continue;
-    const isStreaming = Boolean(turnEl === activeTurn || turnEl.getAttribute?.('data-ag-turn-running') === '1');
-    const isDirty = Boolean(dirtyTurns && dirtyTurns.has(turnEl));
-    const sKey = turnCacheKey(turnEl, langKey, eager);
-    const settled = settledTurns.get(turnEl);
-    if (!isStreaming && !isDirty && settled && settled.key === sKey) {
-     excludeMap.set(turnEl, settled.excludeSet);
-     if (settled.preScanned) preScannedMap.set(turnEl, settled.preScanned);
-     continue;
+    const isS = Boolean(turnEl === act || ga(turnEl, 'data-ag-turn-running') === '1'), isD = Boolean(dirty && dirty.has(turnEl));
+    if (isS) settledTurns.delete(turnEl);
+    else {
+     const sd = settledTurns.get(turnEl);
+     if (sd && ((sameT && !isD && sd.lK === lK && sd.ea === eager) || (!isD && sd.key === turnCacheKey(turnEl, lK, eager)))) {
+      excludeMap.set(turnEl, sd.ex); if (sd.ps) preMap.set(turnEl, sd.ps); continue;
+     }
     }
-    if (isStreaming) settledTurns.delete(turnEl);
-    const cid = getTurnCid(turnEl), wsRoot = getWsRoot(turnEl), turnSeen = new Set();
-    const turnCandidates = [], candSeen = new Set(), nodeItemsMap = new Map();
-    const pushCand = (it) => { if (it && it.canonKey && !candSeen.has(it.canonKey)) { candSeen.add(it.canonKey); turnCandidates.push(it); } };
-    excludeMap.set(turnEl, turnSeen);
-
-    // Single-pass extraction for step rows, pills, and links (shared with gallery via preScannedMap)
-    const stepAndPillNodes = turnEl.querySelectorAll?.(STEP_PILL_SEL) || [];
-    for (let i = 0; i < stepAndPillNodes.length; i++) {
-     const el = stepAndPillNodes[i];
-     if (!el || el.closest?.('[data-ag-owned="1"]') || el.closest?.('.ag-cf-gallery') || el.closest?.(USER_EXCL)) continue;
-     if (el.tagName === 'A' && !isLinkImageHref(String(el.getAttribute?.('href') || ''))) continue;
-     const res = extractNodeItems(el, cid, wsRoot, bridge);
-     nodeItemsMap.set(el, res);
-     for (let j = 0; j < res.items.length; j++) pushCand(res.items[j]);
+    const cid = getTurnCid(turnEl), ws = getWsRoot(turnEl), tSeen = new Set(), cands = [], cSeen = new Set(), nMap = new Map();
+    const pushC = (it) => { if (it && it.canonKey && !cSeen.has(it.canonKey)) { cSeen.add(it.canonKey); cands.push(it); } };
+    excludeMap.set(turnEl, tSeen);
+    const spNodes = turnEl.querySelectorAll?.(STEP_PILL_SEL) || [];
+    for (let i = 0; i < spNodes.length; i++) {
+     const el = spNodes[i];
+     if (!el || el.closest?.(OWN_EXCL) || el.closest?.(USER_EXCL)) continue;
+     if (el.tagName === 'A' && !isLinkImageHref(ga(el, 'href'))) continue;
+     const res = extractNodeItems(el, cid, ws, br); nMap.set(el, res);
+     for (let j = 0; j < res.items.length; j++) pushC(res.items[j]);
      if (res.items.length && isPillNode(el)) bindPillMiniAndHover(el, res.items[res.items.length - 1], res.stepCid, eager);
     }
-
-    const nativeShown = new Set(), nativeNames = new Set();
+    const nShown = new Set(), nCnt = new Map(), nNoP = new Set();
+    const addNat = (v, bs) => { const p = pathIdOf(v, ws); if (p) nShown.add(p); const bn = lc(safeBase(v)); if (isLocalImg(bn)) bs.add(bn); return Boolean(p); };
     const mcfs = turnEl.querySelectorAll?.('[data-testid="media-card-frame"]') || [];
     for (let k = 0; k < mcfs.length; k++) {
      const fr = mcfs[k];
-     if (!fr || fr.closest?.('[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"],[data-ag-owned="1"],.ag-cf-gallery,.agy-ema-sticker') || fr.closest?.(USER_EXCL)) continue;
+     if (!fr || fr.closest?.(MCF_EXCL) || fr.closest?.(USER_EXCL)) continue;
      const mcfImgs = fr.querySelectorAll?.('img') || [];
      for (let i = 0; i < mcfImgs.length; i++) {
       const im = mcfImgs[i];
-      if (!im || im.closest?.('[data-ag-owned="1"],.ag-cf-gallery,.agy-ema-sticker')) continue;
-      const src = String(im.getAttribute?.('src') || im.src || '').trim();
+      if (!im || im.closest?.(OWN_EXCL)) continue;
+      let hasP = false; const bs = new Set(), src = String(ga(im, 'src') || im.src || '').trim();
       if (src) {
-       nativeShown.add('src:' + src.slice(0, 96) + ':' + src.length);
-       if (isStaticUrl(src)) {
-        const sp = src.replace(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i, '');
-        nativeShown.add('src:' + sp.slice(0, 96) + ':' + sp.length);
-       }
-       const bn = safeBase(src).toLowerCase();
-       if (isLocalImg(bn)) nativeNames.add(bn);
+       nShown.add('src:' + src.slice(0, 96) + ':' + src.length);
+       if (isStaticUrl(src)) { const sp = src.replace(/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i, ''); nShown.add('src:' + sp.slice(0, 96) + ':' + sp.length); }
+       if (addNat(src, bs)) hasP = true;
       }
-      for (const attr of ['data-uri', 'data-path', 'alt']) {
-       const v = String(im.getAttribute?.(attr) || '').trim();
-       if (!v) continue;
-       const mi = makeItem(v, wsRoot, im, cid);
-       if (mi) nativeShown.add(mi.canonKey);
-       const bn = safeBase(v).toLowerCase();
-       if (isLocalImg(bn)) nativeNames.add(bn);
-      }
+      for (const a of ['data-uri', 'data-path', 'alt']) { const v = ga(im, a); if (!v) continue; const mi = makeItem(v, ws, im, cid); if (mi) nShown.add(mi.canonKey); if (addNat(v, bs)) hasP = true; }
+      for (const bn of bs) { nCnt.set(bn, (nCnt.get(bn) || 0) + 1); if (!hasP) nNoP.add(bn); }
      }
     }
-    const isNativeDup = (it) => nativeShown.has(it.canonKey) || (it.displayName && nativeNames.has(String(it.displayName).toLowerCase()));
-
-    const blocks = collectMarkdownBlocks(turnEl);
-    const coveredProse = new Set();
+    const blocks = collectMarkdownBlocks(turnEl), bFnd = [], cov = new Set(), iCnt = new Map(), iSeen = new Set();
     for (let b = 0; b < blocks.length; b++) {
-     const blk = blocks[b], isLiveTail = isStreaming && b === blocks.length - 1;
-     const found = scanElImages(blk, turnEl, cid, wsRoot, eager, nodeItemsMap, pushCand);
-     const pr = blk.closest?.(PROSE_FALLBACK_SEL);
-     if (pr) coveredProse.add(pr);
-     if (isLiveTail) continue; // Active typing tail: rely on 0-intrusion pill mini-thumb + popover until settled
-     const uniqueForBlock = [];
+     const blk = blocks[b], found = scanElImages(blk, turnEl, cid, ws, eager, nMap, pushC), pr = blk.closest?.(PROSE_FALLBACK_SEL);
+     bFnd.push(found); if (pr) cov.add(pr);
+     if (isS && b === blocks.length - 1) continue;
      for (let j = 0; j < found.length; j++) {
-      const it = found[j];
-      if (isNativeDup(it)) { turnSeen.add(it.canonKey); continue; }
-      if (!turnSeen.has(it.canonKey)) { turnSeen.add(it.canonKey); uniqueForBlock.push(it); }
+      const it = found[j], ck = pathIdOf(it.path || it.directUrl, ws) || it.canonKey;
+      if (iSeen.has(ck)) continue;
+      iSeen.add(ck); const bn = lc(it.displayName); if (bn) iCnt.set(bn, (iCnt.get(bn) || 0) + 1);
      }
+    }
+    const isDup = (it) => {
+     if (nShown.has(it.canonKey)) return true;
+     const ip = pathIdOf(it.path || it.directUrl, ws);
+     if (ip && nShown.has(ip)) return true;
+     const bn = lc(it.displayName);
+     return Boolean(bn && nCnt.get(bn) === 1 && iCnt.get(bn) === 1 && (!ip || nNoP.has(bn)));
+    };
+    for (let b = 0; b < blocks.length; b++) {
+     const blk = blocks[b], found = bFnd[b];
+     if (isS && b === blocks.length - 1) continue;
+     const uniq = [];
+     for (let j = 0; j < found.length; j++) { const it = found[j]; if (isDup(it)) { tSeen.add(it.canonKey); continue; } if (!tSeen.has(it.canonKey)) { tSeen.add(it.canonKey); uniq.push(it); } }
      const prev = blockCards.get(blk);
-     if (!uniqueForBlock.length) {
-      if (prev?.card) { try { prev.card.remove(); } catch {} mountedCards.delete(prev.card); blockCards.delete(blk); }
-      continue;
-     }
-     const sig = langKey + '::' + uniqueForBlock.map((c) => c.canonKey).join('|');
-     const defExp = fromEnd < AUTO_EXPAND_TURNS;
-     if (prev && prev.sig === sig && prev.card?.isConnected !== false) {
-      if (!prev.userTouched && prev.expanded !== defExp) { prev.expanded = defExp; renderInlineCard(blk, prev, cid); }
-      continue;
-     }
-     const next = { card: prev?.card || null, sig, items: uniqueForBlock, expanded: prev?.userTouched ? prev.expanded : defExp, userTouched: Boolean(prev?.userTouched) };
-     blockCards.set(blk, next);
-     renderInlineCard(blk, next, cid);
+     if (!uniq.length) { if (prev?.card) { try { prev.card.remove(); } catch {} dropCard(prev.card); blockCards.delete(blk); } continue; }
+     const sig = lK + '::' + uniq.map((c) => c.canonKey).join('|'), defExp = fromEnd < AUTO_EXPAND_TURNS;
+     if (prev && prev.sig === sig && prev.card?.isConnected !== false) { if (!prev.userTouched && prev.expanded !== defExp) { prev.expanded = defExp; renderInlineCard(blk, prev, cid); } continue; }
+     const next = { card: prev?.card || null, sig, items: uniq, expanded: prev?.userTouched ? prev.expanded : defExp, userTouched: Boolean(prev?.userTouched) };
+     blockCards.set(blk, next); renderInlineCard(blk, next, cid);
     }
     const extraProse = turnEl.querySelectorAll?.(COLLAPSIBLE_PROSE_SEL) || [];
     for (let i = 0; i < extraProse.length; i++) {
      const box = extraProse[i];
-     if (!box || coveredProse.has(box) || box.closest?.('[data-ag-owned="1"]') || box.closest?.('.ag-cf-gallery') || box.closest?.(USER_EXCL)) continue;
+     if (!box || cov.has(box) || box.closest?.(OWN_EXCL) || box.closest?.(USER_EXCL)) continue;
      const txt = String(box.textContent || '');
      if (!txt || txt.length > 32000 || !/\.(?:png|jpe?g|webp|gif|bmp|avif|svg)\b/i.test(txt)) continue;
-     bareRe.lastIndex = 0;
-     let m;
-     while ((m = bareRe.exec(txt)) !== null) pushCand(makeItem(m[0], wsRoot, box, cid));
+     bareRe.lastIndex = 0; let m; while ((m = bareRe.exec(txt)) !== null) pushC(makeItem(m[0], ws, box, cid));
     }
-    collectDirectImgs(turnEl, pushCand);
-    syncStepMiniThumbs(turnEl, cid, wsRoot, eager, nodeItemsMap, pushCand);
-    preScannedMap.set(turnEl, turnCandidates);
-    if (!isStreaming) settledTurns.set(turnEl, { key: turnCacheKey(turnEl, langKey, eager), excludeSet: turnSeen, preScanned: turnCandidates });
+    collectDirectImgs(turnEl, pushC); syncStepMiniThumbs(turnEl, cid, ws, eager, nMap, pushC); preMap.set(turnEl, cands);
+    if (!isS) settledTurns.set(turnEl, { key: turnCacheKey(turnEl, lK, eager), lK, ea: eager, ex: tSeen, ps: cands });
    }
    return excludeMap;
   }
 
   function destroy() {
    if (dead) return;
-   dead = true;
+   dead = true; prevTurns = [];
    clearHoverTimers(); hideHoverPopover(); detachHoverDelegation();
    if (io) { try { io.disconnect(); } catch {} }
    try {
-    doc?.querySelectorAll?.('[data-ag-cf-mini="1"]')?.forEach?.((el) => {
-     el.removeAttribute?.('data-ag-cf-mini');
+    doc?.querySelectorAll?.('[data-ag-cf-mini="1"],[data-ag-cf-mini-blob]')?.forEach?.((el) => {
+     el.removeAttribute?.('data-ag-cf-mini'); el.removeAttribute?.('data-ag-cf-mini-blob');
      try { el.style?.removeProperty?.('--ag-cf-mini-thumb'); } catch {}
     });
    } catch {}
-   for (const c of mountedCards) try { c.remove(); } catch {}
+   for (const c of mountedCards) { try { c.remove(); } catch {} dropCard(c); }
    mountedCards.clear();
    try { doc?.querySelectorAll?.('[data-ag-cf-inline="1"],.ag-cf-hover-pop')?.forEach?.((n) => n.remove()); } catch {}
   }

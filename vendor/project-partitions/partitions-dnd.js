@@ -260,7 +260,7 @@
     const onToast = isFn(opts.onToast) ? opts.onToast : () => {};
 
     let dead = false, styleEl = null, drag = null, ghostEl = null, lineEl = null, dropHighlightEl = null;
-    let scrollRaf = 0, scrollListEl = null, scrollSpeed = 0, pendingAutoAssign = null;
+    let scrollRaf = 0, scrollListEl = null, scrollSpeed = 0, moveRaf = 0, pendingMove = null, pendingAutoAssign = null;
     let vCanvasEl = null, vRootEl = null, vListEl = null, vCanvasMo = null, vRootRo = null, vProjEl = null, vProjMo = null;
     const unsubs = [];
     const onCollapseSync = isFn(opts.onCollapseSync) ? opts.onCollapseSync : null;
@@ -281,21 +281,25 @@
       try { scrollListEl.scrollTop = (scrollListEl.scrollTop || 0) + scrollSpeed; } catch {}
       if (isFn(win?.requestAnimationFrame)) scrollRaf = win.requestAnimationFrame(stepAutoScroll);
     }
-    function updateEdgeAutoScroll(clientY) {
+    function readEdgeAutoScroll(clientY) {
       const listEl = doc?.querySelector?.('[data-testid="conversation-list-sidebar"]');
-      if (!listEl?.getBoundingClientRect) { stopAutoScroll(); return; }
+      if (!listEl?.getBoundingClientRect) return null;
       const r = listEl.getBoundingClientRect();
-      if (clientY >= r.top && clientY < r.top + EDGE_ZONE_PX) { scrollListEl = listEl; scrollSpeed = -Math.max(3, Math.round(((r.top + EDGE_ZONE_PX - clientY) / EDGE_ZONE_PX) * 10)); }
-      else if (clientY <= r.bottom && clientY > r.bottom - EDGE_ZONE_PX) { scrollListEl = listEl; scrollSpeed = Math.max(3, Math.round(((clientY - (r.bottom - EDGE_ZONE_PX)) / EDGE_ZONE_PX) * 10)); }
-      else { stopAutoScroll(); return; }
+      if (clientY >= r.top && clientY < r.top + EDGE_ZONE_PX) return { listEl, speed: -Math.max(3, Math.round(((r.top + EDGE_ZONE_PX - clientY) / EDGE_ZONE_PX) * 10)) };
+      if (clientY <= r.bottom && clientY > r.bottom - EDGE_ZONE_PX) return { listEl, speed: Math.max(3, Math.round(((clientY - (r.bottom - EDGE_ZONE_PX)) / EDGE_ZONE_PX) * 10)) };
+      return null;
+    }
+    function applyEdgeAutoScroll(es) {
+      if (!es) { stopAutoScroll(); return; }
+      scrollListEl = es.listEl; scrollSpeed = es.speed;
       if (!scrollRaf && isFn(win?.requestAnimationFrame)) scrollRaf = win.requestAnimationFrame(stepAutoScroll);
     }
+    function cancelMoveRaf() { if (moveRaf) { try { win?.cancelAnimationFrame?.(moveRaf); } catch {} moveRaf = 0; } pendingMove = null; }
     function clearVisuals() {
-      stopAutoScroll();
+      cancelMoveRaf(); stopAutoScroll();
       if (drag?.srcEl) drag.srcEl.classList?.remove?.('ag-pp-drag-src');
       if (dropHighlightEl) { dropHighlightEl.classList?.remove?.('ag-pp-drop-target'); dropHighlightEl = null; }
-      try { ghostEl?.remove?.(); } catch {}
-      try { lineEl?.remove?.(); } catch {}
+      try { ghostEl?.remove?.(); } catch {} try { lineEl?.remove?.(); } catch {}
       ghostEl = null; lineEl = null;
     }
     function cancelDrag() { clearVisuals(); drag = null; }
@@ -308,8 +312,7 @@
     function setDropHighlight(el) {
       if (dropHighlightEl === el) return;
       if (dropHighlightEl) dropHighlightEl.classList?.remove?.('ag-pp-drop-target');
-      dropHighlightEl = el || null;
-      if (dropHighlightEl) dropHighlightEl.classList?.add?.('ag-pp-drop-target');
+      dropHighlightEl = el || null; if (dropHighlightEl) dropHighlightEl.classList?.add?.('ag-pp-drop-target');
     }
     function hitTestTarget(clientX, clientY, targetNode) {
       const elAt = (isFn(doc?.elementFromPoint) ? doc.elementFromPoint(clientX, clientY) : null) || targetNode;
@@ -362,34 +365,34 @@
       const cand = resolveDragCandidate(ev.target);
       if (cand) drag = { ...cand, startX: Number(ev.clientX) || 0, startY: Number(ev.clientY) || 0, active: false, drop: null };
     }
-    function onPointerMove(ev) {
-      if (dead || !drag || !ev) return;
-      const cx = Number(ev.clientX) || 0, cy = Number(ev.clientY) || 0;
-      if (!drag.active) {
-        if (Math.hypot(cx - drag.startX, cy - drag.startY) <= DRAG_THRESHOLD_PX) return;
-        drag.active = true; ensureStyle(); drag.srcEl?.classList?.add?.('ag-pp-drag-src');
-        if (doc?.body) {
-          ghostEl = markOwned(doc.createElement('div'));
-          ghostEl.className = 'ag-pp-drag-ghost';
-          ghostEl.setAttribute('data-ag-cs-prism-box', '1');
-          ghostEl.setAttribute('data-ag-cs-prism-reflect', 'bottom');
-          ghostEl.textContent = drag.label;
-          doc.body.appendChild(ghostEl);
-        }
+    function flushPendingMove() {
+      moveRaf = 0; const mv = pendingMove; pendingMove = null;
+      if (dead || !drag || !drag.active || !mv) return;
+      const { cx, cy, target } = mv, edge = readEdgeAutoScroll(cy), hit = hitTestTarget(cx, cy, target);
+      if (!ghostEl) {
+        ensureStyle(); drag.srcEl?.classList?.add?.('ag-pp-drag-src');
+        if (doc?.body) { ghostEl = markOwned(doc.createElement('div')); ghostEl.className = 'ag-pp-drag-ghost'; ghostEl.setAttribute('data-ag-cs-prism-box', '1'); ghostEl.setAttribute('data-ag-cs-prism-reflect', 'bottom'); ghostEl.textContent = drag.label; doc.body.appendChild(ghostEl); }
       }
-      ev.preventDefault?.();
       if (ghostEl?.style) { ghostEl.style.left = Math.round(cx) + 'px'; ghostEl.style.top = Math.round(cy) + 'px'; }
-      updateEdgeAutoScroll(cy);
-      const hit = hitTestTarget(cx, cy, ev.target);
-      drag.drop = hit;
+      applyEdgeAutoScroll(edge); drag.drop = hit;
       if (!hit) { hideDropLine(); setDropHighlight(null); if (ghostEl) ghostEl.textContent = drag.label; }
       else if (hit.kind === 'partition-order' || hit.kind === 'project-order') { setDropHighlight(null); if (ghostEl) ghostEl.textContent = drag.label; showDropLine(hit.rect.left + 6, hit.before ? hit.rect.top : hit.rect.bottom, Math.max(80, hit.rect.width - 12)); }
       else if (hit.kind === 'project-into-part') { hideDropLine(); setDropHighlight(hit.el); if (ghostEl) ghostEl.textContent = drag.label; }
       else if (hit.kind === 'project-remove') { hideDropLine(); setDropHighlight(null); if (ghostEl) ghostEl.textContent = `${drag.label} · ${tr('dropOut')}`; }
     }
+    function onPointerMove(ev) {
+      if (dead || !drag || !ev) return;
+      const cx = Number(ev.clientX) || 0, cy = Number(ev.clientY) || 0;
+      if (!drag.active) { if (Math.hypot(cx - drag.startX, cy - drag.startY) <= DRAG_THRESHOLD_PX) return; drag.active = true; }
+      ev.preventDefault?.();
+      pendingMove = { cx, cy, target: ev.target };
+      if (!isFn(win?.requestAnimationFrame)) { flushPendingMove(); return; }
+      if (!moveRaf) moveRaf = win.requestAnimationFrame(flushPendingMove);
+    }
 
     function onPointerUp() {
       if (!drag) return;
+      if (pendingMove) { if (moveRaf) { try { win?.cancelAnimationFrame?.(moveRaf); } catch {} moveRaf = 0; } flushPendingMove(); }
       const d = drag, drop = d.drop;
       clearVisuals(); drag = null;
       if (!d.active || !drop) return;

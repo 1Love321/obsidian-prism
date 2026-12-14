@@ -151,15 +151,16 @@ function rDepErr(host){
   }
   const reB=bt('s',tx('wpDepRecheckBtn'),async()=>{
     if(reB.disabled)return;reB.disabled=true;reB.textContent=tx('wpDepRechecking');
-    const r=await cw('we-scene-env',{},{silentError:true,skipRefresh:true});
+    const r=await cw('we-scene-env',{force:true},{silentError:true,skipRefresh:true});
     if(!alive())return;
-    if(r&&(r.readyToRender===true||(r.weFound!==false&&r.ffmpegFound!==false))){g.depErr=null;c.toast?.(tx('wpDepReadyBadge'),'ok');uSt();}
-    else{g.depErr={code:r?.weFound===false?'we_not_found':'ffmpeg_not_found',missingDependency:r?.weFound===false?'we':'ffmpeg',weFound:r?.weFound,ffmpegFound:r?.ffmpegFound,platform:r?.platform||d.platform};uSt();}
+    if(r&&r.ok!==false&&(r.readyToRender===true||(r.readyToRender!==false&&r.weFound!==false&&r.ffmpegFound!==false))){g.depErr=null;c.toast?.(tx('wpDepReadyBadge'),'ok');uSt();}
+    else{g.depErr={code:r?.weFound===false?'we_not_found':(r?.ffmpegFound===false?'ffmpeg_not_found':'render_env_not_ready'),missingDependency:r?.weFound===false?'we':'ffmpeg',weFound:r?.weFound,ffmpegFound:r?.ffmpegFound,readyToRender:r?.readyToRender,platform:r?.platform||d.platform};uSt();}
   },'dep-recheck');
   acts.push(reB);
+  const isCapGap=!missWe&&d.weFound!==false&&d.ffmpegFound!==false&&d.readyToRender===false;
   const ks=[
-    dv('dock-guide-head',[sp('dock-guide-title',tx(missWe?'wpDepWeTitle':'wpDepFfmpegTitle')),dv('dock-inline-group',[sp('micro-badge is-warn',tx('wpDepMissingBadge')),clB])]),
-    pD(tx(missWe?'wpDepWeDesc':'wpDepFfmpegDesc')),
+    dv('dock-guide-head',[sp('dock-guide-title',missWe?tx('wpDepWeTitle'):(isCapGap?tx('wpDepCapTitle',tx('wpDepMissingBadge')):tx('wpDepFfmpegTitle'))),dv('dock-inline-group',[sp('micro-badge is-warn',tx('wpDepMissingBadge')),clB])]),
+    pD(missWe?tx('wpDepWeDesc'):(isCapGap?tx('wpDepCapDesc',tx('wpDepFfmpegDesc')):tx('wpDepFfmpegDesc'))),
     ...(!missWe?[dv('dock-guide-cmd',null,{text:cmd,...td('dep-install-cmd')})]:[]),
     dv('dock-btn-row',acts),
   ];

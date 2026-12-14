@@ -87,7 +87,7 @@ function renderWorkspace(ct,c){
   const ordRow=stkR(K_ORD,'wsTelCardOrder','wsTelCardOrderDesc',oRb,ordList);
   const tSub=subP(c,'telemetry',tV==='off',[
     segR(c,'telemetryQuotaMode','wsTelQuota',[['compact','wsCompact'],['both','wsBoth']],curQ,(v)=>{curQ=v==='both'?'both':'compact';if(!curM.length)syPills(dMets(curQ));syTel(c);}),
-    swR(c,'telemetryPassiveQuotaOnly','wsTelPassiveQuota',rB(cfg,'telemetryPassiveQuotaOnly',true),0,()=>{syTel(c);},0,tr(c,'wsTelPassiveQuotaDesc')),
+    swR(c,'telemetryPassiveQuotaOnly','wsTelPassiveQuota',rB(cfg,'telemetryPassiveQuotaOnly',false),0,()=>{syTel(c);},0,tr(c,'wsTelPassiveQuotaDesc')),
     swR(c,'telemetrySpeedCard','wsTelSpeedCard',rB(cfg,'telemetrySpeedCard',false),0,()=>{syTel(c);},0,tr(c,'wsTelSpeedCardDesc')),
     mRow,
     ordRow,

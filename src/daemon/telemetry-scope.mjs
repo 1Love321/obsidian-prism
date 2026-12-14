@@ -338,13 +338,6 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
           }
           return data;
         })
-        .catch((err) => {
-          const rpcMs = Date.now() - rpcStartedAt;
-          if (rpcMs > HEAVY_TRAJECTORY_RPC_MS) {
-            markHeavyTrajectory(tel, cid, `rpc-err=${rpcMs}ms`);
-          }
-          throw err;
-        })
         .finally(() => {
           if (tel._scopedSummariesInFlight.get(cacheKey) === req) tel._scopedSummariesInFlight.delete(cacheKey);
         });
@@ -371,16 +364,48 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
       const existingHit = tel._scopedTrajCache.get(cacheKey) || null;
       if (isHeavyTrajectory(tel, cid, { dbSize: Number(trajOpts?.dbSize || trajOpts?.summary?.dbSize || 0), conversationsDir: trajOpts?.conversationsDir || '' })) {
         const peek = await tel.invokeRendererLsRpc('PeekContextState', { cascadeId }, routeOpts).catch(() => null);
+        const heavyGms = [];
+        let heavyTotalGm = null;
+        let heavyGmSteps = 0;
+        let gmOffset = 0;
+        for (let gmPage = 0; gmPage < 64; gmPage += 1) {
+          const page = await tel
+            .invokeRendererLsRpc(
+              'GetCascadeTrajectoryGeneratorMetadata',
+              { cascadeId, generatorMetadataOffset: gmOffset, includeMessages: false },
+              routeOpts
+            )
+            .catch(() => null);
+          const chunk = page?.generatorMetadata || page?.generatorMetadatas || [];
+          if (page?.numTotalGeneratorMetadata !== undefined && page?.numTotalGeneratorMetadata !== null) {
+            heavyTotalGm = Number(page.numTotalGeneratorMetadata);
+          }
+          if (page?.numTotalSteps !== undefined && page?.numTotalSteps !== null) {
+            heavyGmSteps = Math.max(heavyGmSteps, Number(page.numTotalSteps) || 0);
+          }
+          if (!Array.isArray(chunk) || chunk.length === 0) break;
+          heavyGms.push(...chunk);
+          gmOffset += chunk.length;
+          if (heavyTotalGm !== null && gmOffset >= heavyTotalGm) break;
+        }
         const base = existingHit?.data && typeof existingHit.data === 'object' ? existingHit.data : null;
-        const heavySteps = Number(peek?.stepCount ?? base?.numTotalSteps ?? trajOpts?.summary?.stepCount ?? 0) || 0;
+        const baseGms = Array.isArray(base?.trajectory?.generatorMetadata) ? base.trajectory.generatorMetadata : [];
+        const gms = heavyGms.length > 0 ? heavyGms : baseGms;
+        const heavySteps = Number(peek?.stepCount ?? Math.max(heavyGmSteps, Number(base?.numTotalSteps ?? trajOpts?.summary?.stepCount ?? 0) || 0)) || 0;
         return {
           ...(base || {}),
           heavyCircuitOpen: true,
           status: peek?.status ?? base?.status ?? trajOpts?.summary?.status ?? '',
           numTotalSteps: heavySteps,
+          numTotalGeneratorMetadata: heavyGms.length > 0 ? (heavyTotalGm ?? heavyGms.length) : (base?.numTotalGeneratorMetadata ?? gms.length),
           ...(peek?.contextWindowUsage ? { contextWindowUsage: peek.contextWindowUsage } : {}),
           ...(Array.isArray(peek?.compactedAtStepIndices) ? { compactedAtStepIndices: peek.compactedAtStepIndices } : {}),
-          trajectory: base?.trajectory || { cascadeId, steps: [], generatorMetadata: [] },
+          trajectory: {
+            ...(base?.trajectory || {}),
+            cascadeId,
+            steps: [],
+            generatorMetadata: gms,
+          },
         };
       }
       if (!bypassCache) {
@@ -559,7 +584,7 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
     const effectiveBody = isStatusRpc
       ? {
           ...(body && typeof body === 'object' ? body : {}),
-          passiveQuotaOnly: tel?._getCdp?.()?.readConfig?.()?.telemetryPassiveQuotaOnly !== false,
+          passiveQuotaOnly: tel?._getCdp?.()?.readConfig?.()?.telemetryPassiveQuotaOnly === true,
         }
       : body;
     try {

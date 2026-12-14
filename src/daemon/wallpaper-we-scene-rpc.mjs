@@ -273,7 +273,8 @@ export function createWeSceneRpcHelper(deps) {
     };
 
     if (act === 'we-scene-env') {
-      const envInfo = await weBridge.detectEnvironment(Boolean(input.force));
+      const forceRefresh = Boolean(input.force === true || input.forceRefresh === true);
+      const envInfo = await weBridge.detectEnvironment(forceRefresh ? { forceRefresh: true } : false);
       const supported = envInfo?.supported !== false;
       const weFound = supported && Boolean(envInfo?.weFound !== undefined ? envInfo.weFound : envInfo?.weExe);
       const ffmpegFound = supported && Boolean(envInfo?.ffmpegFound !== undefined ? envInfo.ffmpegFound : envInfo?.ffmpegExe);

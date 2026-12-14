@@ -2806,3 +2806,116 @@ test('Omni Aux Overlay: prevents HTML preview hijack on Markdown/Plan artifacts 
     client.destroy();
   }
 });
+
+test('P4: syncAllAuxLayerRects batches all getBoundingClientRect reads before layer.style writes with 1 read per portal & composer', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const trace = [];
+  let portalReads = 0;
+  let composerBaseReads = 0;
+  let composerMenuReads = 0;
+  let auxLayersCreated = 0;
+
+  const origCreateEl = document.createElement.bind(document);
+  document.createElement = (tag) => {
+    const el = origCreateEl(tag);
+    const origSetAttr = el.setAttribute.bind(el);
+    el.setAttribute = (k, v) => {
+      origSetAttr(k, v);
+      if (k === 'data-ag-prism-aux-portal' && v === '1' && !el.__trappedPortal) {
+        el.__trappedPortal = true;
+        el.getBoundingClientRect = () => {
+          portalReads += 1;
+          trace.push(['read', 'portal']);
+          return { left: 400, top: 40, width: 700, height: 760, right: 1100, bottom: 800 };
+        };
+      }
+      if (k === 'data-testid' && v === 'ag-omni-aux-layer' && !el.__trappedLayer) {
+        el.__trappedLayer = true;
+        const idx = auxLayersCreated++;
+        const rawStyle = el.style || {};
+        el.style = new Proxy(rawStyle, {
+          set(t, prop, val) {
+            if (prop === 'display' || prop === 'position' || prop === 'left' || prop === 'top' || prop === 'width' || prop === 'height') {
+              trace.push(['write', `layer${idx}.${String(prop)}`]);
+            }
+            t[prop] = val;
+            return true;
+          },
+        });
+      }
+    };
+    return el;
+  };
+
+  const focusScope = document.createElement('div');
+  focusScope.setAttribute('data-side-panel-focus-scope', 'true');
+  focusScope.getBoundingClientRect = () => ({ left: 400, top: 40, width: 700, height: 760, right: 1100, bottom: 800 });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+
+  const mkShell = (idx, fileUri, top) => {
+    const sh = document.createElement('div');
+    sh.className = 'relative h-full w-full';
+    sh.setAttribute('data-side-panel-body', '1');
+    sh.getBoundingClientRect = () => {
+      trace.push(['read', `host${idx}`]);
+      return { left: 400, top, width: 700, height: 340, right: 1100, bottom: top + 340 };
+    };
+    sh.__reactFiber$host = { return: { memoizedProps: { fileUri } } };
+    return sh;
+  };
+  const s1 = mkShell(0, 'file:///C:/repo/one.html', 80);
+  const s2 = mkShell(1, 'file:///C:/repo/two.html', 440);
+  focusScope.appendChild(s1);
+  focusScope.appendChild(s2);
+
+  const compHost = document.createElement('div');
+  compHost.setAttribute('data-testid', 'aux-pane-floating-composer-host');
+  const compBase = document.createElement('div');
+  compBase.getBoundingClientRect = () => {
+    composerBaseReads += 1;
+    trace.push(['read', 'composerBase']);
+    return { left: 420, top: 700, width: 660, height: 80, right: 1080, bottom: 780 };
+  };
+  const compMenu = document.createElement('div');
+  compMenu.setAttribute('role', 'menu');
+  compMenu.getBoundingClientRect = () => {
+    composerMenuReads += 1;
+    trace.push(['read', 'composerMenu']);
+    return { left: 420, top: 650, width: 300, height: 50, right: 720, bottom: 700 };
+  };
+  compHost.appendChild(compBase);
+  compHost.appendChild(compMenu);
+  focusScope.appendChild(compHost);
+
+  auxSplit.appendChild(focusScope);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46899', token: 'tok_p4' });
+    await flushMicrotasks();
+
+    // Clear initial mount trace, then reset counters and invoke a fresh syncAllAuxLayerRects pass via resize
+    trace.length = 0;
+    portalReads = 0;
+    composerBaseReads = 0;
+    composerMenuReads = 0;
+    window.dispatchEvent({ type: 'resize' });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const firstWriteIdx = trace.findIndex(([kind]) => kind === 'write');
+    const lastReadIdx = trace.map(([kind], i) => (kind === 'read' ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+    assert.ok(firstWriteIdx > 0 && lastReadIdx >= 0, `Expected batched reads and writes in syncAllAuxLayerRects trace: ${JSON.stringify(trace)}`);
+    assert.ok(lastReadIdx < firstWriteIdx, `Every getBoundingClientRect read must happen BEFORE any style write (lastRead=${lastReadIdx}, firstWrite=${firstWriteIdx})`);
+    assert.equal(portalReads, 1, 'Shared scoped portal getBoundingClientRect must be read once across all layers');
+    assert.equal(composerBaseReads, 1, 'Floating composer base getBoundingClientRect must be read once per syncAllAuxLayerRects pass');
+    assert.equal(composerMenuReads, 1, 'Floating composer menu getBoundingClientRect must be read once per syncAllAuxLayerRects pass');
+  } finally {
+    client.destroy();
+  }
+});

@@ -1430,6 +1430,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2151,6 +2152,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2469,6 +2471,7 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'),
           probeCs,
         ],
@@ -2637,6 +2640,7 @@ test(
           '/r:System.Net.Http.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2827,6 +2831,7 @@ test('C# & Swift features 嵌套校验、63 键对齐与 InstallManifest 默认�
         '/r:System.IO.Compression.dll',
         path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
         probeCs,
       ],
@@ -2965,6 +2970,7 @@ test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder lis
         '/r:System.Net.Http.dll',
         path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
         path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
         probeCs,
       ],
       { stdio: 'pipe' }
