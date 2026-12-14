@@ -584,6 +584,17 @@ function createRelaunchHelper({ rootDir = path.resolve(__dirname, '..', '..'), c
             }
           } catch {}
         }
+        try {
+          if (fs.existsSync(privateTaskFile)) fs.unlinkSync(privateTaskFile);
+        } catch {}
+        return {
+          spawned: false,
+          code: 'WATCHER_REQUIRED_WIN32_SIDECAR',
+          method: 'watcher-required',
+          watcherRequired: true,
+          watcherExe: watcherExe || null,
+          error: 'Missing or unusable obsidian-prism-watcher.exe inside Windows host Job Object',
+        };
       }
 
       const runtime = resolveWindowsDetachedNodeRuntime(opts);

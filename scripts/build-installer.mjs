@@ -104,6 +104,7 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
   const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
   const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs');
   const watcherMain = path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs');
+  const watcherOneShot = path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs');
   const watcherPicker = path.join(ROOT_DIR, 'installer', 'watcher', 'FilePicker.cs');
 
   execFileSync(csc, [
@@ -127,6 +128,7 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
     commonWindowsShortcut,
     commonRuntimeChannels,
     watcherMain,
+    watcherOneShot,
     watcherPicker,
   ], { stdio: 'inherit' });
 }

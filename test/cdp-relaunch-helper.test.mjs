@@ -921,13 +921,36 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
     assert.deepEqual(watcherCalls[0].args, ['--once-relaunch', '--task-file', jobRes.taskFile]);
     try { fs.unlinkSync(jobRes.taskFile); } catch {}
 
+    // Inside Windows Sidecar Job Object without usable watcher.exe must fail-closed with WATCHER_REQUIRED_WIN32_SIDECAR
+    const failClosedCalls = [];
+    const fcRes = cdp.spawnDetachedHostRelaunchHelper(
+      { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
+      {
+        platformOverride: 'win32',
+        stateDir,
+        execArgv: ['--import=sidecar_sdk/register_loader.js'],
+        watcherExePath: '',
+        spawnFn: (exe, args, opts) => {
+          failClosedCalls.push({ exe, args, opts });
+          return { pid: 5252, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(fcRes.spawned, false);
+    assert.equal(fcRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(fcRes.method, 'watcher-required');
+    assert.equal(fcRes.watcherRequired, true);
+    assert.equal(failClosedCalls.length, 0, 'Must never spawn node-detached-helper inside Windows host Job Object');
+
+    // Outside host Job Object (standalone Node process) still allows node-detached-helper fallback
     const fallbackCalls = [];
     const fbRes = cdp.spawnDetachedHostRelaunchHelper(
       { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
       {
         platformOverride: 'win32',
         stateDir,
-        execArgv: ['--import=sidecar_sdk/register_loader.js'],
+        inHostJobObject: false,
+        execArgv: [],
         watcherExePath: '',
         spawnFn: (exe, args, opts) => {
           fallbackCalls.push({ exe, args, opts });

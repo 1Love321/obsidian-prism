@@ -182,6 +182,7 @@ export function extractLinuxTarGzSafe(gzBuf, destDir, {
 export function stageAndSpawnLinuxUpgrade({
   buf,
   tmpDir,
+  targetDir = '',
   lstatSyncFn = fs.lstatSync,
   spawnFn,
   nodeExecPath = process.execPath,
@@ -200,7 +201,11 @@ export function stageAndSpawnLinuxUpgrade({
   if (!st || (typeof st.isSymbolicLink === 'function' && st.isSymbolicLink()) || (typeof st.isFile === 'function' && !st.isFile())) {
     throw new Error('linux_installer_entry_missing');
   }
-  const child = spawnFn(nodeExecPath, [installerJs, '--install'], {
+  const args = [installerJs, '--install'];
+  if (typeof targetDir === 'string' && targetDir.trim()) {
+    args.push('--target', path.resolve(targetDir.trim()));
+  }
+  const child = spawnFn(nodeExecPath, args, {
     detached: true,
     cwd: path.dirname(installerJs),
     stdio: 'ignore',

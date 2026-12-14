@@ -3284,13 +3284,18 @@ test(
   async () => {
     const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
     const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+    const oneShotCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'), 'utf8');
     assert.equal(setupCs.includes('CreateStartupShortcut('), false, 'setup must NOT call or define CreateStartupShortcut');
     assert.ok(setupCs.includes('RemoveLegacyStartupShortcut('), 'setup must clean legacy Startup shortcut');
     assert.equal(setupCs.includes('--watch --dir '), false, 'setup must NOT launch resident --watch on install');
     assert.ok(setupCs.includes('st["watcherResident"]'), 'setup --status must report watcherResident');
     assert.ok(setupCs.includes('st["watcherMode"] = "on-demand"'), 'setup --status must report on-demand mode');
     assert.ok(watcherCs.includes('9BA05972-F6A8-11CF-A442-00A0C90A8F39'), 'watcher must use Explorer IShellWindows COM CLSID');
-    assert.ok(watcherCs.includes('--once-archive') && watcherCs.includes('--once-relaunch'), 'watcher must implement both one-shot modes');
+    assert.ok(watcherCs.includes('--once-archive') && watcherCs.includes('--once-relaunch') && watcherCs.includes('--once-relaunch-prompt'), 'watcher must implement all one-shot modes');
+    assert.ok(watcherCs.includes('NeedsJobEscape()') && watcherCs.includes('CreateProcessW(') && watcherCs.includes('ErrorAccessDenied'), 'watcher must use Level 1 CreateProcessW + Level 2 Explorer COM escape on err=5');
+    assert.ok(watcherCs.includes('EnforceChildEscapedJobGuard(') && oneShotCs.includes('EnforceChildEscapedJobGuard('), 'watcher must enforce bidirectional fail-closed job escape');
+    assert.ok(watcherCs.includes('OneShotWatchdogMs = 210000') && watcherCs.includes('180000, out ec'), 'watcher must allow up to 180s archive + 210s watchdog');
+    assert.ok(watcherCs.includes('string.IsNullOrEmpty(_logFile)'), 'watcher Log() must record --once-* diagnostics when _logFile is set');
 
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-oneshot-'));
     const watcherExe = path.join(workDir, 'obsidian-prism-watcher.exe');
@@ -3316,11 +3321,17 @@ test(
         'utf8'
       );
       const archOut = path.join(workDir, 'arch-out.json');
-      await runExe(watcherExe, ['--once-archive', '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
+      await runExe(watcherExe, ['--once-archive', '--dir', workDir, '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
       await waitFor(() => (fs.existsSync(archMarker) ? true : null), 8000, 100);
       assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
       assert.equal(fs.existsSync(path.join(archDir, '.archive-task-pending.json')), false);
       assert.equal(fs.existsSync(path.join(workDir, '.watch.pid')), false);
+      assert.ok(fs.existsSync(path.join(workDir, 'watch.log')), '--once-archive must persist watch.log diagnostics');
+
+      // 1b) --once-relaunch-prompt exits cleanly (0) when suppressed and logs nothing invasive
+      const promptOut = path.join(workDir, 'prompt-out.json');
+      await runExe(watcherExe, ['--once-relaunch-prompt', '--dir', workDir, '--plugin-dir', pluginDir, '--out', promptOut, '--no-relaunch-prompt'], 10000);
+      assert.equal(JSON.parse(fs.readFileSync(promptOut, 'utf8')).ok, true);
 
       // 2) --once-relaunch refuses non-Antigravity exePath & unsafe args and deletes task file
       const badTask = path.join(workDir, '.relaunch-task-bad.json');

@@ -115,8 +115,8 @@ test('telemetry-cache live usage writeback: 3.5s coalesce, zero-pollution guard,
   const mainId = mkGuid(10);
   const sshId = mkGuid(11);
   const unverifiedId = mkGuid(12);
-  const day1Sec = Math.floor(new Date('2026-12-13T14:00:00Z').getTime() / 1000);
-  const day2Sec = Math.floor(new Date('2026-12-14T09:30:00Z').getTime() / 1000);
+  const day1Sec = Math.floor(new Date(2026, 11, 13, 12, 0, 0).getTime() / 1000);
+  const day2Sec = Math.floor(new Date(2026, 11, 14, 12, 0, 0).getTime() / 1000);
 
   let currentRaw = makeRawTrajectory(mainId, [{ tsSec: day1Sec, input: 1000, cacheRead: 3000, cacheWrite: 200, output: 300 }]);
   let externalHttpCalls = 0;

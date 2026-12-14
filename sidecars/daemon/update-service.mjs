@@ -234,6 +234,7 @@ export class UpdateService {
     config = null,
     getConfig = null,
     proxyOptions = null,
+    targetDir = '',
   } = {}) {
     this.fetchFn =
       typeof fetchFn === 'function'
@@ -249,6 +250,7 @@ export class UpdateService {
     this.maxAssetBytes = Math.max(1024, Number(maxAssetBytes) || MAX_ASSET_BYTES);
     this.lstatSyncFn = typeof lstatSyncFn === 'function' ? lstatSyncFn : fs.lstatSync;
     this.nowFn = typeof nowFn === 'function' ? nowFn : Date.now;
+    this.targetDir = typeof targetDir === 'string' && targetDir.trim() ? targetDir.trim() : '';
     const rawFailedCd = Number(failedAutoTagCooldownMs);
     this.failedAutoTagCooldownMs = Number.isFinite(rawFailedCd) && rawFailedCd >= 0 ? rawFailedCd : 30 * 60 * 1000;
 
@@ -728,7 +730,7 @@ export class UpdateService {
         }
 
         if (this.platform === 'linux') {
-          stageAndSpawnLinuxUpgrade({ buf, tmpDir, lstatSyncFn: this.lstatSyncFn, spawnFn: this.spawnFn });
+          stageAndSpawnLinuxUpgrade({ buf, tmpDir, targetDir: this.targetDir, lstatSyncFn: this.lstatSyncFn, spawnFn: this.spawnFn });
         } else {
           const exePath = path.join(tmpDir, 'obsidian-prism-installer.exe');
           const fd = fs.openSync(exePath, 'wx', 0o700);

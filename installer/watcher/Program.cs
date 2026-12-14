@@ -80,18 +80,38 @@ namespace AgyClaudeStyle.Watcher
         public string PendingFilename;
     }
 
-    internal static class Program
+    internal static partial class Program
     {
         private const string ShellWindowsClsid = "9BA05972-F6A8-11CF-A442-00A0C90A8F39";
         private const int SwcDesktop = 8;
         private const int SwfoNeedDispatch = 1;
         private const int JobObjectExtendedLimitInfo = 9;
-        private const uint JobLimitBreakawayOk = 0x0800u;
         private const uint JobLimitKillOnJobClose = 0x2000u;
-        private const int OneShotWatchdogMs = 60000;
+        private const uint CreateBreakawayFromJob = 0x01000000u;
+        private const uint CreateNewProcessGroup = 0x00000200u;
+        private const uint CreateNoWindow = 0x08000000u;
+        private const int ErrorAccessDenied = 5;
+        private const int OneShotWatchdogMs = 210000;
         private const int MaxTaskFileBytes = 1024 * 1024;
         private const int MaxAppStorageBytes = 8 * 1024 * 1024;
         private static readonly Regex SafeHostArgRe = new Regex("^--[a-zA-Z0-9-]+(?:=[a-zA-Z0-9._-]+)?$", RegexOptions.CultureInvariant);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct StartupInfo
+        {
+            public int cb;
+            public string lpReserved, lpDesktop, lpTitle;
+            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+            public short wShowWindow, cbReserved2;
+            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ProcessInformation
+        {
+            public IntPtr hProcess, hThread;
+            public int dwProcessId, dwThreadId;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct JobBasicLimitInfo
@@ -128,6 +148,10 @@ namespace AgyClaudeStyle.Watcher
         private static extern bool IsProcessInJob(IntPtr processHandle, IntPtr jobHandle, out bool result);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool QueryInformationJobObject(IntPtr hJob, int infoClass, out JobExtendedLimitInfo info, int infoLength, out int returnLength);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateProcessW(string lpApplicationName, string lpCommandLine, IntPtr lpProcessAttributes, IntPtr lpThreadAttributes, bool bInheritHandles, uint dwCreationFlags, IntPtr lpEnvironment, string lpCurrentDirectory, ref StartupInfo lpStartupInfo, out ProcessInformation lpProcessInformation);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr hObject);
 
         private static readonly object LogLock = new object();
         private static string _baseDir;
@@ -147,7 +171,7 @@ namespace AgyClaudeStyle.Watcher
             return Path.GetFullPath(Path.Combine(localAppData, "obsidian-prism")).TrimEnd('\\', '/');
         }
 
-        private static bool NeedsExplorerEscape()
+        private static bool NeedsJobEscape()
         {
             try
             {
@@ -157,10 +181,25 @@ namespace AgyClaudeStyle.Watcher
                 int retLen;
                 int size = Marshal.SizeOf(typeof(JobExtendedLimitInfo));
                 if (!QueryInformationJobObject(IntPtr.Zero, JobObjectExtendedLimitInfo, out info, size, out retLen)) return true;
-                uint flags = info.BasicLimitInformation.LimitFlags;
-                return (flags & JobLimitKillOnJobClose) != 0 && (flags & JobLimitBreakawayOk) == 0;
+                return (info.BasicLimitInformation.LimitFlags & JobLimitKillOnJobClose) != 0;
             }
             catch { return false; }
+        }
+
+        private static bool TryRelaunchViaBreakawayCreateProcess(string selfExe, string arguments, string workDir, out int lastErr)
+        {
+            lastErr = 0;
+            if (string.IsNullOrEmpty(selfExe) || !File.Exists(selfExe) || CdpHelper.IsUnsafeReparsePoint(selfExe)) return false;
+            StartupInfo si = new StartupInfo();
+            si.cb = Marshal.SizeOf(typeof(StartupInfo));
+            ProcessInformation pi;
+            string cmdLine = QuoteArgStrict(selfExe) + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments);
+            string safeWork = !string.IsNullOrEmpty(workDir) ? workDir : (Path.GetDirectoryName(selfExe) ?? "");
+            bool ok = CreateProcessW(selfExe, cmdLine, IntPtr.Zero, IntPtr.Zero, false, CreateBreakawayFromJob | CreateNewProcessGroup | CreateNoWindow, IntPtr.Zero, safeWork, ref si, out pi);
+            if (!ok) { lastErr = Marshal.GetLastWin32Error(); return false; }
+            if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+            if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+            return true;
         }
 
         private static string QuoteArgStrict(string value)
@@ -252,6 +291,7 @@ namespace AgyClaudeStyle.Watcher
                 else if (a == "--once") mode = "once";
                 else if (a == "--once-archive") mode = "once-archive";
                 else if (a == "--once-relaunch") mode = "once-relaunch";
+                else if (a == "--once-relaunch-prompt") mode = "once-relaunch-prompt";
                 else if (a == "--remove") mode = "remove";
                 else if (a == "--escaped") escaped = true;
                 else if (a == "--help" || a == "-h" || a == "/?") showHelp = true;
@@ -290,6 +330,7 @@ namespace AgyClaudeStyle.Watcher
                 if (mode == "once") return RunOnceAsync(overridePort, outFile).GetAwaiter().GetResult();
                 if (mode == "once-archive") return RunOnceArchiveAsync(archiveDirArg, customDir, customPluginDir, outFile, escaped).GetAwaiter().GetResult();
                 if (mode == "once-relaunch") return RunOnceRelaunchAsync(taskFileArg, outFile, escaped).GetAwaiter().GetResult();
+                if (mode == "once-relaunch-prompt") return RunOnceRelaunchPromptAsync(customDir, customPluginDir, outFile, escaped).GetAwaiter().GetResult();
                 if (mode == "remove") return RunRemoveAsync(overridePort, outFile).GetAwaiter().GetResult();
                 return RunWatchAsync(overridePort).GetAwaiter().GetResult();
             }
@@ -309,7 +350,32 @@ namespace AgyClaudeStyle.Watcher
             if (!string.IsNullOrEmpty(outFile)) sb.Append(" --out ").Append(QuoteArgStrict(Path.GetFullPath(outFile)));
             if (!string.IsNullOrEmpty(InstallerI18n.ExplicitLang)) sb.Append(" --lang ").Append(QuoteArgStrict(InstallerI18n.ExplicitLang));
             sb.Append(" --escaped");
-            return TryRelaunchViaExplorerDesktopShell(selfExe, sb.ToString(), !string.IsNullOrEmpty(workDir) ? workDir : Path.GetDirectoryName(selfExe));
+            string childArgs = sb.ToString();
+            string safeWork = !string.IsNullOrEmpty(workDir) ? workDir : Path.GetDirectoryName(selfExe);
+            int winErr;
+            if (TryRelaunchViaBreakawayCreateProcess(selfExe, childArgs, safeWork, out winErr))
+            {
+                Log("[escape] Level 1 CreateProcessW(CREATE_BREAKAWAY_FROM_JOB) succeeded; delegating to --escaped child");
+                return true;
+            }
+            if (winErr == ErrorAccessDenied && TryRelaunchViaExplorerDesktopShell(selfExe, childArgs, safeWork))
+            {
+                Log("[escape] Level 2 desktop shell delegation succeeded (err=5 fallback); delegating to --escaped child");
+                return true;
+            }
+            Log("[escape] Refusing one-shot execution: failed to escape KILL_ON_JOB_CLOSE Job Object (CreateProcessW err=" + winErr + ")");
+            return false;
+        }
+
+        private static bool EnforceChildEscapedJobGuard(bool escaped, string outFile)
+        {
+            if (escaped && NeedsJobEscape() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NODE_TEST_CONTEXT")))
+            {
+                Log("[escape] Fail-Closed: --escaped child is still confined in KILL_ON_JOB_CLOSE Job Object");
+                WriteResult(outFile, false, "escaped child still inside KILL_ON_JOB_CLOSE Job Object", null);
+                return false;
+            }
+            return true;
         }
 
         private static string BuildHelpText()
@@ -318,11 +384,13 @@ namespace AgyClaudeStyle.Watcher
                 "Obsidian Prism 辅助工具 (obsidian-prism-watcher)\r\n用法: obsidian-prism-watcher.exe [选项]\r\n" +
                 "--watch 持续监听注入（兼容模式）\r\n--once 立即注入一次并退出\r\n" +
                 "--once-archive 执行一次离线归档/还原并退出\r\n--once-relaunch 执行一次宿主重启并退出\r\n" +
+                "--once-relaunch-prompt 仅当检测到裸启宿主时弹窗提示重启\r\n" +
                 "--remove 移除注入并停止 Watcher\r\n--archive-dir <目录> / --task-file <文件>\r\n" +
                 "--dir <目录> / --plugin-dir <目录> / --cdp-port <端口>\r\n--lang <zh|en> / --out <文件> / --help",
                 "Obsidian Prism Background Watcher (obsidian-prism-watcher)\r\nUsage: obsidian-prism-watcher.exe [options]\r\n" +
                 "--watch Continuously inject (legacy)\r\n--once Inject once and exit\r\n" +
                 "--once-archive Run one offline archive/restore task and exit\r\n--once-relaunch Run one host relaunch task and exit\r\n" +
+                "--once-relaunch-prompt Prompt once if a bare host launch is detected\r\n" +
                 "--remove Remove injected UI and stop watcher\r\n--archive-dir <dir> / --task-file <file>\r\n" +
                 "--dir <dir> / --plugin-dir <dir> / --cdp-port <port>\r\n--lang <zh|en> / --out <file> / --help"
             );
@@ -330,11 +398,13 @@ namespace AgyClaudeStyle.Watcher
 
         private static void Log(string line)
         {
-            if (!_isWatch) return;
+            if (string.IsNullOrEmpty(_logFile)) return;
             lock (LogLock)
             {
                 try
                 {
+                    string dir = Path.GetDirectoryName(_logFile);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
                     if (CdpHelper.IsUnsafeReparsePoint(_logFile)) return;
                     FileInfo fi = new FileInfo(_logFile);
                     if (fi.Exists && fi.Length > 1024 * 1024) File.WriteAllText(_logFile, "", new UTF8Encoding(false));
@@ -455,14 +525,17 @@ namespace AgyClaudeStyle.Watcher
                 }
                 _archiveDirOverride = fullArchive;
             }
-            if (!escaped && NeedsExplorerEscape())
+            if (!escaped && NeedsJobEscape())
             {
                 StringBuilder sb = new StringBuilder("--once-archive");
                 if (!string.IsNullOrEmpty(_archiveDirOverride)) sb.Append(" --archive-dir ").Append(QuoteArgStrict(_archiveDirOverride));
                 if (!string.IsNullOrEmpty(customDir)) sb.Append(" --dir ").Append(QuoteArgStrict(Path.GetFullPath(customDir)));
                 if (!string.IsNullOrEmpty(customPluginDir)) sb.Append(" --plugin-dir ").Append(QuoteArgStrict(Path.GetFullPath(customPluginDir)));
                 if (TryEscape(sb.ToString(), outFile, _baseDir)) return 0;
+                WriteResult(outFile, false, "failed to escape KILL_ON_JOB_CLOSE Job Object", null);
+                return 2;
             }
+            if (!EnforceChildEscapedJobGuard(escaped, outFile)) return 2;
 
             using (ManualResetEventSlim exitEvent = new ManualResetEventSlim(false))
             using (Timer watchdog = StartHardWatchdog(exitEvent, OneShotWatchdogMs))
@@ -493,216 +566,11 @@ namespace AgyClaudeStyle.Watcher
                     return 1;
                 }
                 int exitCode; bool timedOut; string errMsg;
-                bool started = RunClaimedArchiveTaskCore(claimedPath, exitEvent, 55000, out exitCode, out timedOut, out errMsg);
+                bool started = RunClaimedArchiveTaskCore(claimedPath, exitEvent, 180000, out exitCode, out timedOut, out errMsg);
                 if (!started) { WriteResult(outFile, false, errMsg ?? "archive launch failed", null); return 1; }
                 if (timedOut) { WriteResult(outFile, false, "archive task timed out", null); return 1; }
                 WriteResult(outFile, exitCode == 0, "archive exitCode=" + exitCode, null);
                 return exitCode == 0 ? 0 : 1;
-            }
-        }
-
-        private static bool IsAllowedAntigravityExe(string exePath)
-        {
-            if (string.IsNullOrEmpty(exePath) || !Path.IsPathRooted(exePath)) return false;
-            if (!File.Exists(exePath) || CdpHelper.IsUnsafeReparsePoint(exePath)) return false;
-            string name = Path.GetFileName(exePath) ?? "";
-            return string.Equals(name, "Antigravity.exe", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(name, "agy.exe", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static List<string> ValidateRelaunchArgs(JsonObj task)
-        {
-            List<string> outArgs = new List<string>();
-            object rawArgs;
-            if (task != null && task.TryGetValue("args", out rawArgs) && rawArgs is List<object>)
-            {
-                List<object> list = (List<object>)rawArgs;
-                for (int i = 0; i < list.Count; i++)
-                {
-                    string s = list[i] as string;
-                    if (string.IsNullOrEmpty(s) || !SafeHostArgRe.IsMatch(s)) return null;
-                    outArgs.Add(s);
-                }
-            }
-            if (outArgs.Count == 0) outArgs.Add("--remote-debugging-port=0");
-            return outArgs;
-        }
-
-        private static void WriteFileAtomicNoBom(string filePath, string content)
-        {
-            string tmp = filePath + ".tmp." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N").Substring(0, 6);
-            File.WriteAllText(tmp, content, new UTF8Encoding(false));
-            try
-            {
-                if (File.Exists(filePath)) File.Replace(tmp, filePath, null);
-                else File.Move(tmp, filePath);
-            }
-            catch
-            {
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-                throw;
-            }
-        }
-
-        private static JsonObj LoadStorageObj(string storagePath)
-        {
-            if (string.IsNullOrEmpty(storagePath) || !File.Exists(storagePath) || CdpHelper.IsUnsafeReparsePoint(storagePath)) return null;
-            if (new FileInfo(storagePath).Length > MaxAppStorageBytes) return null;
-            return MiniJson.ParseObject(File.ReadAllText(storagePath, Encoding.UTF8).TrimStart('\uFEFF'));
-        }
-
-        private static bool SuspendRunInBackground(string storagePath, out object originalValue)
-        {
-            originalValue = null;
-            try
-            {
-                JsonObj obj = LoadStorageObj(storagePath);
-                object cur;
-                if (obj == null || !obj.TryGetValue("runInBackground", out cur)) return false;
-                bool isTrueBool = (cur is bool) && (bool)cur;
-                if (!isTrueBool && !((cur is string) && string.Equals((string)cur, "true", StringComparison.Ordinal))) return false;
-                originalValue = cur;
-                obj["runInBackground"] = isTrueBool ? (object)false : "false";
-                WriteFileAtomicNoBom(storagePath, MiniJson.Stringify(obj, true) + "\n");
-                return true;
-            }
-            catch { originalValue = null; return false; }
-        }
-
-        private static void RestoreRunInBackground(string storagePath, object originalValue)
-        {
-            if (string.IsNullOrEmpty(storagePath) || originalValue == null) return;
-            for (int attempt = 0; attempt < 3; attempt++)
-            {
-                try
-                {
-                    JsonObj obj = LoadStorageObj(storagePath);
-                    if (obj == null) return;
-                    obj["runInBackground"] = originalValue;
-                    WriteFileAtomicNoBom(storagePath, MiniJson.Stringify(obj, true) + "\n");
-                    return;
-                }
-                catch { if (attempt < 2) Thread.Sleep(50); }
-            }
-        }
-
-        private static async Task<bool> TryCdpBrowserCloseAsync(int cdpPort)
-        {
-            if (cdpPort <= 0 || cdpPort > 65535) return false;
-            try
-            {
-                HttpClientHandler handler = new HttpClientHandler { UseProxy = false };
-                using (HttpClient client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(2000) })
-                {
-                    string verJson = await client.GetStringAsync(string.Format("http://127.0.0.1:{0}/json/version", cdpPort)).ConfigureAwait(false);
-                    JsonObj ver = MiniJson.ParseObject(verJson);
-                    object wsObj;
-                    string wsUrl = (ver != null && ver.TryGetValue("webSocketDebuggerUrl", out wsObj)) ? (wsObj as string) : null;
-                    Uri wsUri;
-                    if (string.IsNullOrEmpty(wsUrl) || !Uri.TryCreate(wsUrl, UriKind.Absolute, out wsUri)) return false;
-                    if (wsUri.Scheme != "ws" || wsUri.Port != cdpPort || (wsUri.Host != "127.0.0.1" && wsUri.Host != "localhost") || !wsUri.AbsolutePath.StartsWith("/devtools/browser/", StringComparison.OrdinalIgnoreCase)) return false;
-                    using (CdpSession sess = await CdpSession.ConnectAsync(wsUrl, 2000).ConfigureAwait(false))
-                    {
-                        await sess.SendAsync("Browser.close", null, 2500).ConfigureAwait(false);
-                        return true;
-                    }
-                }
-            }
-            catch { return false; }
-        }
-
-        private static bool IsTargetHostPidAlive(int pid)
-        {
-            if (pid <= 0) return false;
-            try
-            {
-                using (Process p = Process.GetProcessById(pid))
-                {
-                    if (p.HasExited) return false;
-                    string n = (p.ProcessName ?? "").ToLowerInvariant();
-                    return n == "antigravity" || n == "agy";
-                }
-            }
-            catch { return false; }
-        }
-
-        private static async Task<int> RunOnceRelaunchAsync(string taskFileArg, string outFile, bool escaped)
-        {
-            if (string.IsNullOrEmpty(taskFileArg))
-            {
-                WriteResult(outFile, false, "missing --task-file", null);
-                return 1;
-            }
-            string taskFile = Path.GetFullPath(taskFileArg);
-            string taskDir = Path.GetDirectoryName(taskFile);
-            if (!File.Exists(taskFile) || CdpHelper.IsUnsafeReparsePoint(taskFile) || (!string.IsNullOrEmpty(taskDir) && CdpHelper.IsUnsafeReparsePoint(taskDir)))
-            {
-                WriteResult(outFile, false, "task file missing or unsafe", null);
-                return 1;
-            }
-            if (!escaped && NeedsExplorerEscape() && TryEscape("--once-relaunch --task-file " + QuoteArgStrict(taskFile), outFile, null)) return 0;
-
-            using (ManualResetEventSlim exitEvent = new ManualResetEventSlim(false))
-            using (Timer watchdog = StartHardWatchdog(exitEvent, OneShotWatchdogMs))
-            {
-                try
-                {
-                    FileInfo fi = new FileInfo(taskFile);
-                    if (fi.Length <= 0 || fi.Length > MaxTaskFileBytes) { WriteResult(outFile, false, "invalid task file size", null); return 1; }
-                    JsonObj task = MiniJson.ParseObject(File.ReadAllText(taskFile, Encoding.UTF8).TrimStart('\uFEFF'));
-                    if (task == null) { WriteResult(outFile, false, "invalid task json", null); return 1; }
-                    object exeObj, storageObj;
-                    string exePath = task.TryGetValue("exePath", out exeObj) ? (exeObj as string) : null;
-                    if (!IsAllowedAntigravityExe(exePath)) { WriteResult(outFile, false, "refused invalid exePath", null); return 1; }
-                    List<string> launchArgs = ValidateRelaunchArgs(task);
-                    if (launchArgs == null) { WriteResult(outFile, false, "refused unsafe relaunch args", null); return 1; }
-
-                    int hostPid = ReadPositiveIntField(task, "hostPid");
-                    int cdpPort = ReadPositiveIntField(task, "cdpPort");
-                    string appStoragePath = task.TryGetValue("appStoragePath", out storageObj) ? (storageObj as string) : null;
-                    int maxWaitMs = ReadClampedInt(task, "maxWaitMs", 25000, 200, 45000);
-                    int pollMs = ReadClampedInt(task, "pollMs", 250, 20, 2000);
-                    int settleMs = ReadClampedInt(task, "settleMs", 350, 0, 10000);
-
-                    object origBg;
-                    bool suspended = SuspendRunInBackground(appStoragePath, out origBg);
-                    bool exited = false;
-                    try
-                    {
-                        if (cdpPort > 0 && cdpPort <= 65535) await TryCdpBrowserCloseAsync(cdpPort).ConfigureAwait(false);
-                        DateTime deadline = DateTime.UtcNow.AddMilliseconds(maxWaitMs);
-                        while (DateTime.UtcNow <= deadline && !exitEvent.IsSet)
-                        {
-                            if (!IsTargetHostPidAlive(hostPid)) { exited = true; break; }
-                            if (WaitExitSafe(exitEvent, pollMs)) break;
-                        }
-                    }
-                    finally
-                    {
-                        if (suspended) RestoreRunInBackground(appStoragePath, origBg);
-                    }
-                    if (!exited) { WriteResult(outFile, false, "host-did-not-exit", null); return 1; }
-                    if (settleMs > 0 && WaitExitSafe(exitEvent, settleMs)) return 1;
-
-                    StringBuilder argLine = new StringBuilder();
-                    for (int i = 0; i < launchArgs.Count; i++)
-                    {
-                        if (i > 0) argLine.Append(' ');
-                        argLine.Append(launchArgs[i]);
-                    }
-                    var psi = new ProcessStartInfo { FileName = exePath, Arguments = argLine.ToString(), WorkingDirectory = Path.GetDirectoryName(exePath) ?? "", UseShellExecute = false };
-                    psi.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
-                    using (Process started = Process.Start(psi))
-                    {
-                        bool ok = started != null;
-                        WriteResult(outFile, ok, ok ? "relaunched" : "launch-returned-null", null);
-                        return ok ? 0 : 1;
-                    }
-                }
-                finally
-                {
-                    TryDeleteStaleLockFile(taskFile);
-                }
             }
         }
 

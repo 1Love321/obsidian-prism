@@ -587,7 +587,7 @@ test('Packaging includes src/daemon/linux-release-updater.mjs and real build-lin
     'collectLinuxPortableEntries must include obsidian-prism-linux/native-plugin/tools/install-plugin.cjs'
   );
 
-  // End-to-end round-trip: real Linux portable tarball -> stageAndSpawnLinuxUpgrade
+  // End-to-end round-trip: real Linux portable tarball -> stageAndSpawnLinuxUpgrade (with & without custom targetDir)
   const realGz = zlib.gzipSync(buildTarBuffer(linuxEntries));
   const tmpDir = makeTempDir('prism-linux-real-tar-');
   try {
@@ -595,6 +595,7 @@ test('Packaging includes src/daemon/linux-release-updater.mjs and real build-lin
     const { installerJs } = stageAndSpawnLinuxUpgrade({
       buf: realGz,
       tmpDir,
+      targetDir: '/opt/custom-prism',
       spawnFn: (cmd, args, opts) => {
         spawns.push({ cmd, args, opts });
         return { on() {}, unref() {} };
@@ -602,8 +603,7 @@ test('Packaging includes src/daemon/linux-release-updater.mjs and real build-lin
     });
     assert.equal(fs.existsSync(installerJs), true);
     assert.equal(spawns.length, 1);
-    assert.equal(spawns[0].args[0], installerJs);
-    assert.equal(spawns[0].args[1], '--install');
+    assert.deepEqual(spawns[0].args, [installerJs, '--install', '--target', path.resolve('/opt/custom-prism')]);
     assert.equal(spawns[0].opts.env?.ELECTRON_RUN_AS_NODE, '1');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
