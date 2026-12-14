@@ -88,7 +88,7 @@ To prevent channel collisions and core bundle bloat, every injected module is go
 | `Ch20` | `prismDock` | Unified Prism Dock & Settings Studio | `addon` | `language`, `themeOverride`, `themeId`, `showDownloadableContent`, `hiddenDockTabs`, `prismDockPinned` | `294,912 B` (`288 KB`) | `on` (`hiddenDockTabs` / `features`) |
 | `Ch22` | `visualAccents` | Visual Accents (User Bubbles & Duotone Permission Icons) | `addon` | `userBubbleStyle`, `permissionIconTone` | `40,960 B` (`40 KB`) | `classic` / `off` (`0 B`) |
 | `Ch23` | `promptEnhancer` | Prompt Enhancer | `addon` | `promptEnhancer`, `hiddenDockTabs`, `language` | `65,536 B` (`64 KB`) | `off` (`0 B`) |
-| `Ch24` | `contextGuard` | Context Guard & Auto-Compact | `addon` | `contextGuard`, `compactThreshold`, `contextGuardMode`, `language` | `98,304 B` (`96 KB`) | `off` (`0 B`) |
+| `Ch24` | `contextGuard` | Context Guard & Auto-Compact | `addon` | `contextGuard`, `compactThreshold`, `language` | `65,536 B` (`64 KB`) | `off` (`0 B`) |
 | `Ch25` | `composerDrafts` | Composer Draft Persistence | `addon` | `composerDrafts`, `language` | `36,864 B` (`36 KB`) | `off` (`0 B`) |
 | `Ch26` | `hostPerf` | Antigravity Host Performance Accelerator | `runtime` | `hostPerf`, `motionLevel`, `performanceMode` | `32,768 B` (`32 KB`) | `on` (`0 B` when `off`) |
 | `Ch27` | `codexFlow` | Codex Flow Aggregation & Inline Gallery | `runtime` | `codexFlow`, `language`, `motionLevel`, `performanceMode` | `114,688 B` (`112 KB`) | `on` (`0 B` when `off`) |

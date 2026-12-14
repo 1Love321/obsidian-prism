@@ -194,7 +194,6 @@ const CONFIG_SCHEMA = {
   promptEnhancer: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'off', coerceBoolToOnOff: true, dockOnly: true }),
   contextGuard: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'off', coerceBoolToOnOff: true, dockOnly: true }),
   compactThreshold: Object.freeze({ type: 'enum', values: Object.freeze(['off', '75', '80', '85', '90']), default: '80', dockOnly: true }),
-  contextGuardMode: Object.freeze({ type: 'enum', values: Object.freeze(['auto', 'notify']), default: 'auto', dockOnly: true, legacyMap: Object.freeze({ confirm: 'notify' }) }),
   telemetryMetrics: Object.freeze({ type: 'string', default: '', maxLength: 160, dockOnly: true }),
   telemetrySpeedCard: Object.freeze({ type: 'boolean', default: false, stringBoolMode: 'strictOn', dockOnly: true }),
   telemetryCardOrder: Object.freeze({ type: 'string', default: '', maxLength: 160, dockOnly: true }),

@@ -264,7 +264,7 @@ test('4. dock-ui-kit.js zero innerHTML, no .dot-core, resetButton visibility, an
   assert.equal(seg.classList.contains('is-stacked'), true, 'segmentRow must apply .is-stacked by default');
 });
 
-test('5. All 17 segmented rows across workspace(8), wallpaper-optics(3), ai(4), system(2) render with .is-stacked & appearance themeMode syncs', () => {
+test('5. All 16 segmented rows across workspace(7), wallpaper-optics(3), ai(4), system(2) render with .is-stacked & appearance themeMode syncs', () => {
   const toggleCalls = [];
   const { doc, sandbox } = loadDockScripts([
     'dock-i18n-cjk.js',
@@ -325,11 +325,11 @@ test('5. All 17 segmented rows across workspace(8), wallpaper-optics(3), ai(4), 
     };
   };
 
-  // 1) Workspace: 8 segmented rows
+  // 1) Workspace: 7 segmented rows
   const wsHost = doc.createElement('div');
   sandbox.__agPrismDockModules.workspace.render(wsHost, makeCtx());
   const wsSegs = wsHost.querySelectorAll('.prism-seg');
-  assert.equal(wsSegs.length, 8, 'workspace tab must render 8 segmented controls');
+  assert.equal(wsSegs.length, 7, 'workspace tab must render 7 segmented controls');
   for (const seg of wsSegs) {
     const row = seg.closest('.prism-row');
     assert.ok(row && row.classList.contains('is-stacked'), 'every workspace segmented row must carry .is-stacked');
@@ -372,7 +372,7 @@ test('5. All 17 segmented rows across workspace(8), wallpaper-optics(3), ai(4), 
     assert.ok(row && row.classList.contains('is-stacked'), 'every system segmented row must carry .is-stacked');
   }
 
-  assert.equal(wsSegs.length + wpSegs.length + aiSegs.length + sysSegs.length, 17, 'total stacked segmented rows must equal 17');
+  assert.equal(wsSegs.length + wpSegs.length + aiSegs.length + sysSegs.length, 16, 'total stacked segmented rows must equal 16');
 
   // 5) Appearance: themeOverride clicks & reset prefer __agPrismToggleTheme and preserve 'auto'
   const appHost = doc.createElement('div');
@@ -3914,12 +3914,7 @@ test('30. Wave A+B Track B wiring: 13 store defaults, Appearance fonts/customCss
   ctSel.value = '85';
   ctSel.dispatchEvent({ type: 'change' });
   assert.equal(state.config.compactThreshold, '85');
-  const cmRow = wsHost.querySelector('[data-prism-key="contextGuardMode"]');
-  assert.ok(cmRow, 'contextGuardMode segmented control must render under contextGuard subparams');
-  assert.equal(cmRow.querySelector('[data-value="confirm"]'), null, 'legacy confirm option must be removed');
-  cmRow.querySelector('[data-value="notify"]').click();
-  assert.equal(state.config.contextGuardMode, 'notify');
-  assert.equal(storeMod.normCfgVal('contextGuardMode', 'confirm'), 'notify');
+  assert.equal(wsHost.querySelector('[data-prism-key="contextGuardMode"]'), null, 'contextGuardMode must be removed');
   assert.ok(wsHost.querySelector('[data-testid="prism-ws-contextGuard-hint"]'));
 
   const vtSw = wsHost.querySelector('[data-prism-key="sidePanelVerticalTabs"]').querySelector('[role="switch"]');

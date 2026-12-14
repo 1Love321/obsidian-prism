@@ -73,7 +73,6 @@
   "promptEnhancer": "off",
   "contextGuard": "off",
   "compactThreshold": "80",
-  "contextGuardMode": "auto",
   "telemetryMetrics": "",
   "telemetrySpeedCard": false,
   "telemetryCardOrder": "",

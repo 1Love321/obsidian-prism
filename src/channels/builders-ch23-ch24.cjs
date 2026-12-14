@@ -28,7 +28,6 @@ const CH23_FILES = Object.freeze([
 
 const CH24_FILES = Object.freeze([
   'vendor/context-guard/context-guard-i18n.js',
-  'vendor/context-guard/context-guard-ui.js',
   'vendor/context-guard/context-guard-shield.js',
   'vendor/context-guard/context-guard-client.js',
 ]);
@@ -46,7 +45,6 @@ const CH23_CONFIG_KEYS = Object.freeze([
 const CH24_CONFIG_KEYS = Object.freeze([
   'contextGuard',
   'compactThreshold',
-  'contextGuardMode',
   'language',
   'lang',
   'motionLevel',
@@ -481,7 +479,6 @@ function createCh23Ch24Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
     const bootCfg = buildBootConfigSlice(cfg, 'contextGuard', {
       contextGuard: cfg.contextGuard,
       compactThreshold: cfg.compactThreshold || '80',
-      contextGuardMode: cfg.contextGuardMode === 'confirm' ? 'notify' : (cfg.contextGuardMode || 'auto'),
       language: lang,
       lang,
       motionLevel: cfg.motionLevel || 'ultra',
