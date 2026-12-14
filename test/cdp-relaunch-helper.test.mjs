@@ -895,6 +895,50 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
     const bText = await waitFor(() => (fs.existsSync(breakawayMarker) ? fs.readFileSync(breakawayMarker, 'utf8') : null), 5000, 60);
     assert.equal(bText, 'OK');
     await waitFor(() => !processProbe.isPidAlive(bRes.pid) && !processProbe.isPidAlive(spawnRes.pid), 5000, 40);
+
+    // 验证 Windows Sidecar Job Object 内优先派发 obsidian-prism-watcher.exe --once-relaunch，缺失时回退 node-detached-helper
+    const fakeWatcherExe = path.join(tmpDir, 'obsidian-prism-watcher.exe');
+    fs.writeFileSync(fakeWatcherExe, 'stub', 'utf8');
+    const watcherCalls = [];
+    const jobRes = cdp.spawnDetachedHostRelaunchHelper(
+      { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
+      {
+        platformOverride: 'win32',
+        stateDir,
+        inHostJobObject: true,
+        watcherExePath: fakeWatcherExe,
+        spawnFn: (exe, args, opts) => {
+          watcherCalls.push({ exe, args, opts });
+          return { pid: 5151, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(jobRes.spawned, true);
+    assert.equal(jobRes.method, 'watcher-oneshot-relaunch');
+    assert.equal(jobRes.pid, 5151);
+    assert.equal(watcherCalls.length, 1);
+    assert.equal(watcherCalls[0].exe, fakeWatcherExe);
+    assert.deepEqual(watcherCalls[0].args, ['--once-relaunch', '--task-file', jobRes.taskFile]);
+    try { fs.unlinkSync(jobRes.taskFile); } catch {}
+
+    const fallbackCalls = [];
+    const fbRes = cdp.spawnDetachedHostRelaunchHelper(
+      { hostPid: 99999, exePath: 'C:\\Antigravity\\Antigravity.exe', cdpPort: 0 },
+      {
+        platformOverride: 'win32',
+        stateDir,
+        execArgv: ['--import=sidecar_sdk/register_loader.js'],
+        watcherExePath: '',
+        spawnFn: (exe, args, opts) => {
+          fallbackCalls.push({ exe, args, opts });
+          return { pid: 5252, on: () => {}, unref: () => {} };
+        },
+      }
+    );
+    assert.equal(fbRes.spawned, true);
+    assert.equal(fbRes.method, 'node-detached-helper');
+    assert.equal(fallbackCalls.length, 1);
+    try { fs.unlinkSync(fbRes.taskFile); } catch {}
   } finally {
     if (dummyHost) {
       try { dummyHost.kill(); } catch {}
