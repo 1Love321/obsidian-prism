@@ -356,11 +356,11 @@ test('Scenario 13: mascot aria-hidden, body mount, z-index & rim sync',async()=>
  eq(ma().top,485);pl.style.display='flex';eq(ma().top,470);
  for(const[a,tv]of[[{class:'agy-scroll-bottom'},460],[{'data-ag-cs-top-toolbar':'1'},445],[{'data-testid':'side-question-card'},430]]){const n=e.mk('div',a,e.cv);sr(n,160,tv,480,520);eq(ma().top,tv);n.remove();}
  const c=e.mkCtrl({mode:'notify',compactThreshold:'80',getContextSnapshot:snapFn(0.88)});await run(c);await flush();
- const p=e.pill('notify');ok(p);eq(p.parentNode,e.doc.body);eq(e.q(PILL_SEL,pt),null);at(p);ok(rs>0);
+ const p=e.pill('notify');ok(p);eq(p.parentNode,e.cv);eq(e.q(PILL_SEL,pt),null);at(p);ok(rs>0);
  const s1=rs;eq(e.ui.applyAnchor(p,ma(),8),true);await flush();ok(rs>s1);
  const py=/translate3d\(\d+px,(\d+)px,0\)/.exec(p.style.transform||'');ok(py&&+py[1]+p.offsetHeight<=462);
- has(e.ui.BANNER_CSS,'z-index:42','z-index:45',':not([data-ag-cs-prism-cv="1"])::after','.ag-cs-prism-rim-cv');noHas(e.ui.BANNER_CSS,'2147481999','2147482001');
- const s2=rs;eq(c.openBriefDrawer().ok,true);await flush();const d=e.q(DRW_SEL);eq(d.parentNode,e.doc.body);at(d);ok(rs>s2);
+ has(e.ui.BANNER_CSS,'z-index:23','z-index:24','inset:-1px!important',':not([data-ag-cs-prism-cv="1"])::after','.ag-cs-prism-rim-cv');noHas(e.ui.BANNER_CSS,'2147481999','2147482001');
+ const s2=rs;eq(c.openBriefDrawer().ok,true);await flush();const d=e.q(DRW_SEL);eq(d.parentNode,e.cv);at(d);ok(rs>s2);
  const s3=rs;e.ev(e.doc,'keydown',{key:'Escape'});await flush();ok(rs>s3);
  const s4=rs;c.destroy();await flush();ok(rs>s4);
 });
