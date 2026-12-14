@@ -1176,13 +1176,13 @@ namespace AgyClaudeStyle.Watcher
             lastShortcutCheckTick = Environment.TickCount & int.MaxValue;
             CdpHelper.EnsureAntigravityShortcutsOptIn(_baseDir, defaultWatcherDir, shortcutStateDir, Log);
             string bareKey = bare.Pid + ":" + bare.StartTimeMs;
-            if (bare.UptimeMs >= 8000L && !promptedHostKeysInProcess.Contains(bareKey) && !CdpHelper.HasPromptedForHost(bare.Pid, bare.StartTimeMs, _baseDir, _pluginDir))
+            if (bare.UptimeMs >= 8000L && !promptedHostKeysInProcess.Contains(bareKey) && !CdpHelper.HasPromptedForHost(bare.Pid, bare.StartTimeMs, _baseDir, _pluginDir, bare.ExePath))
             {
                 if (promptedHostKeysInProcess.Count >= 256) promptedHostKeysInProcess.Clear();
                 promptedHostKeysInProcess.Add(bareKey);
-                CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, "prompted", _baseDir, _pluginDir);
+                CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, "prompted", _baseDir, _pluginDir, bare.ExePath);
                 bool confirmed = CdpHelper.PromptUserForCdpRelaunch();
-                CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, confirmed ? "yes" : "no", _baseDir, _pluginDir);
+                CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, confirmed ? "yes" : "no", _baseDir, _pluginDir, bare.ExePath);
                 if (confirmed)
                 {
                     Log(InstallerI18n.TrFormat("[*] 用户确认带 --remote-debugging-port=0 重新打开 Antigravity (旧 PID {0})", "[*] User confirmed relaunching Antigravity with --remote-debugging-port=0 (old PID {0})", bare.Pid));

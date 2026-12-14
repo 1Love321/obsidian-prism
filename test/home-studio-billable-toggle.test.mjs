@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -409,8 +410,58 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     assert.ok(modelsChart.MODELS_CHART_CSS.includes('.ag-cs-home-metrics{'));
     assert.equal(/\.ag-cs-home-metric[^{]*\{[^}]*(?:#[0-9a-f]{3,8}|rgb|hsl|blue|cyan|neon)/i.test(modelsChart.MODELS_CHART_CSS), false, 'All | Billable capsule must stay strictly monochrome grayscale');
     assert.equal('homeTokenScope' in cdp.CONFIG_SCHEMA, false, 'Billable toggle must occupy 0 B in Ch1 CONFIG_SCHEMA');
-    const ch12Bytes = Buffer.byteLength(cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio' }, { noDiskCache: true }), 'utf8');
+    const ch12Expr = cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'zh-CN' }, { noDiskCache: true });
+    const ch12Bytes = Buffer.byteLength(ch12Expr, 'utf8');
     assert.ok(ch12Bytes <= 86016, `Ch12 homeStudio must stay <= 86016 B, got ${ch12Bytes}`);
+
+    // 8) Blocker #2 regression: compiled Ch12 bundle preserves L8_T[9] billable funBook string
+    const ch12Dom = createStudioDom();
+    const ch12Sb = {
+      window: null,
+      document: ch12Dom.doc,
+      localStorage: ch12Dom.storage,
+      setTimeout,
+      clearTimeout,
+      requestAnimationFrame: (fn) => fn(),
+      DecompressionStream,
+      TextDecoder,
+      Uint8Array,
+      atob,
+      Map,
+      Set,
+      Intl,
+    };
+    ch12Sb.window = ch12Sb;
+    ch12Sb.globalThis = ch12Sb;
+    const ch12Res = vm.runInNewContext(ch12Expr, ch12Sb);
+    assert.notEqual(ch12Res?.status, 'error', `Ch12 compiled expression must eval cleanly: ${ch12Res?.error || ''}`);
+    const ch12Core = ch12Sb.__agCsUsageCore;
+    assert.ok(ch12Core && typeof ch12Core.aggregateUsageRollup === 'function', 'Compiled Ch12 must expose __agCsUsageCore');
+    const billRec = [{
+      cascadeId: 'conv-ch12-fun',
+      stepCount: 2,
+      lastModifiedSec: nowSec,
+      gmCount: 1,
+      subagent: false,
+      workspace: 'obsidian-prism',
+      calls: 1,
+      days: {
+        [dToday]: {
+          calls: 1,
+          input: 5000,
+          cacheRead: 20000,
+          cacheWrite: 1000,
+          output: 2000,
+          total: 28000,
+          hours: { 11: 1 },
+          models: { 'Gemini 4 Neon': { calls: 1, input: 5000, cacheRead: 20000, cacheWrite: 1000, output: 2000, total: 28000 } },
+        },
+      },
+    }];
+    const ch12Tot = ch12Core.aggregateUsageRollup(billRec, 'all', 0, 'zh-CN', new Date(), { metricMode: 'all', bookPick: 0 });
+    const ch12Bill = ch12Core.aggregateUsageRollup(billRec, 'all', 0, 'zh-CN', new Date(), { metricMode: 'billable', bookPick: 0 });
+    assert.match(ch12Tot.funBook || '', /你的 Token 用量相当于/);
+    assert.match(ch12Bill.funBook || '', /你的计费 Token 用量相当于/, 'Compiled Ch12 billable mode must retain L8_T[9] funBook');
   } finally {
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;

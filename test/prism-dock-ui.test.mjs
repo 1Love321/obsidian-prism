@@ -4031,6 +4031,21 @@ test('33. Track 5B regressions: P0-B1 system proxy dk action channel, P1-B5 tele
     await new Promise((r) => setTimeout(r, 15));
     assert.equal(errors[errors.length - 1]?.code, 'invalid_proxy_url');
     assert.equal(ps.disabled, false);
+
+    // Blocker #1 regression: autoPromptCdpRelaunch Dock switch writes strict boolean (true/false), never 'on'/'off'
+    const { validateConfigEntry } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+    const relaunchRow = host.querySelector('[data-prism-control="autoPromptCdpRelaunch"]');
+    const relaunchSw = relaunchRow?.querySelector('[role="switch"]');
+    assert.ok(relaunchSw, 'System General must render autoPromptCdpRelaunch switch');
+    assert.equal(relaunchSw.getAttribute('aria-checked'), 'true');
+    relaunchSw.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(state.config.autoPromptCdpRelaunch, false);
+    assert.equal(validateConfigEntry('autoPromptCdpRelaunch', state.config.autoPromptCdpRelaunch), true);
+    relaunchSw.click();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(state.config.autoPromptCdpRelaunch, true);
+    assert.equal(validateConfigEntry('autoPromptCdpRelaunch', state.config.autoPromptCdpRelaunch), true);
   }
 
   // B) P1-B5: Workspace telemetryCardOrder reorder, canonical '', reset dot, and __agPrismTelemetry.sync
