@@ -257,6 +257,7 @@ test('usage-core aggregateUsageRollup metricMode="billable" strips free cacheRea
   assert.equal(billAgg.workspaces[0].tokens, 8000);
   assert.equal(billAgg.grid.cells.find((c) => c.date === dToday).tokens, 3000);
   assert.equal(billAgg.modelDays.find((d) => d.date === dToday).models['Gemini 4 Neon'], 3000);
+  assert.match(billAgg.funBook || '', /billable token usage/i);
   assert.equal(JSON.stringify(records), snapshotBefore, 'Raw usage records must never be mutated');
 });
 
@@ -319,9 +320,10 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     ctl.renderHomePanel(true);
     const allBtn = env.home.querySelector('[data-metric-mode="all"]');
     const billBtn = env.home.querySelector('[data-metric-mode="billable"]');
-    assert.ok(allBtn && billBtn, 'All | Billable segmented capsule must render in toolbar');
-    assert.equal(allBtn.textContent, 'All');
+    assert.ok(allBtn && billBtn, 'Total | Billable segmented capsule must render in toolbar');
+    assert.equal(allBtn.textContent, 'Total');
     assert.equal(billBtn.textContent, 'Billable');
+    assert.match(billBtn.getAttribute('title') || billBtn.title || '', /cache/i);
     assert.equal(allBtn.hasAttribute('data-active'), true);
     assert.equal(billBtn.hasAttribute('data-active'), false);
     assert.equal(env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-value').textContent, '29k');
@@ -336,6 +338,11 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     assert.equal(env.doc.activeElement, billBtn2, 'Focus must be preserved on clicked metric button across re-render');
     assert.equal(env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-label').textContent, 'Billable tokens');
     assert.equal(env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-value').textContent, '4k');
+    assert.equal(env.home.querySelector('.ag-cs-home-fun'), null, '4k billable tokens (< 7607 min book) hides funBook');
+    // Verify all-mode funBook when >= 7607 tokens, then return to billable mode for Models tab checks
+    env.home.querySelector('[data-metric-mode="all"]').click();
+    assert.match(env.home.querySelector('.ag-cs-home-fun')?.textContent || '', /used ~1× the tokens in/i);
+    env.home.querySelector('[data-metric-mode="billable"]').click();
 
     // 3) Models tab updates daily bar tooltip + model split input (3k in = input 2k + cacheWrite 1k, excluding 25k cacheRead)
     env.home.querySelector('[data-tab="models"]').click();
@@ -368,8 +375,8 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
       const bTxt = env.home.querySelector('[data-metric-mode="billable"]').textContent;
       const kLbl = env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-label').textContent;
       assert.ok(aTxt && bTxt && kLbl, `Missing labels for ${loc}`);
-      if (loc === 'zh-CN') { assert.equal(aTxt, '全部'); assert.equal(bTxt, '计费'); }
-      if (loc === 'zh-TW') { assert.equal(aTxt, '全部'); assert.equal(bTxt, '計費'); }
+      if (loc === 'zh-CN') { assert.equal(aTxt, '总计'); assert.equal(bTxt, '计费'); }
+      if (loc === 'zh-TW') { assert.equal(aTxt, '總計'); assert.equal(bTxt, '計費'); }
       if (nonCjk.has(loc)) {
         assert.equal(hanRe.test(aTxt), false, `${loc} all label leaked CJK: ${aTxt}`);
         assert.equal(hanRe.test(bTxt), false, `${loc} billable label leaked CJK: ${bTxt}`);

@@ -51,7 +51,17 @@ vi|subagent|token||vào|ra|Quota thấp|Sắp cạn|Dồi dào|Tiếp theo làm 
 pt-BR|subagentes|tokens||entr.|saída|Cota Baixa|Acabando|Saudável|O que vem a seguir|||Todas|Atuais|Ativas|Histórico|Apenas local|Contabiliza só sessões locais salvas (sem nuvem)|Inclui sessões excluídas e arquivadas para manter totais contínuos|Usando Gemini API Key local — as cotas de modelos na nuvem estão indisponíveis`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); a[2] ||= 'Swarm'; a[9] ||= ', '; a[10] ||= '?'; return [lang, a]; })
   );
   const METRIC_FB = Object.fromEntries(
-    'zh-CN|全部|计费|计费 Token\nzh-TW|全部|計費|計費 Token\nen|All|Billable|Billable tokens\nja|すべて|課金|課金トークン\nko|전체|과금|과금 토큰\nes|Todo|Facturable|Tokens facturables\nfr|Tout|Facturé|Tokens facturables\nde|Alle|Berechnet|Berechnete Token\ntr|Tümü|Ücretli|Ücretli token\nvi|Tất cả|Tính phí|Token tính phí\npt-BR|Tudo|Cobrável|Tokens cobráveis'.split('\n').map((s) => { const [lang, ...a] = s.split('|'); return [lang, a]; })
+    `zh-CN|总计|计费|计费 Token|统计全部 Token 用量（含缓存读取）|不含免计费缓存读取（Cache Read）
+zh-TW|總計|計費|計費 Token|統計全部 Token 用量（含快取讀取）|不含免計費快取讀取（Cache Read）
+en|Total|Billable|Billable tokens|Includes all tokens (including cache reads)|Excludes non-billable cache reads
+ja|合計|課金|課金トークン|キャッシュ読込を含む総トークン|無料のキャッシュ読込を除外
+ko|합계|과금|과금 토큰|캐시 읽기 포함 전체 토큰|무료 캐시 읽기 제외
+es|Total|Facturable|Tokens facturables|Incluye lectura de caché|Excluye lecturas de caché gratuitas
+fr|Total|Facturé|Jetons facturés|Inclut la lecture du cache|Exclut les lectures de cache gratuites
+de|Gesamt|Berechnet|Berechnete Token|Inklusive Cache-Lesevorgängen|Ohne kostenfreie Cache-Lesevorgänge
+tr|Toplam|Ücretli|Ücretli token|Önbellek okuma dahil tümü|Ücretsiz önbellek okumalarını hariç tutar
+vi|Tổng|Tính phí|Token tính phí|Gồm tất cả token (cả đọc cache)|Không tính lượt đọc cache miễn phí
+pt-BR|Total|Cobrável|Tokens cobráveis|Inclui leituras de cache|Exclui leituras de cache gratuitas`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); return [lang, a]; })
   );
   const hasTok = (r, c) => !!(r?.days && (toNum(r.calls) > 0 || Object.values(r.days).some((d) => d && (toNum(d.total || d.tokens) > 0 || (c && toNum(d.calls) > 0)))));
   const sT = (f, m) => G.setTimeout(f, m), cT = (t) => G.clearTimeout(t);
@@ -560,14 +570,14 @@ pt-BR|subagentes|tokens||entr.|saída|Cota Baixa|Acabando|Saudável|O que vem a 
         }
         const mFb = METRIC_FB[normStudioLang(lang)] || METRIC_FB.en;
         const metrics = dv(HC + 'metrics', { 'data-ag-token-scope': '1', role: 'group' });
-        for (const [mId, mLbl] of [['all', mFb[0]], ['billable', mFb[1]]]) {
+        for (const [mId, mLbl, mTip] of [['all', mFb[0], mFb[3]], ['billable', mFb[1], mFb[4]]]) {
           ap(metrics, bt(HC + 'metric', mLbl, () => {
             if (metricMode === mId) return;
             metricMode = mId;
             try { getLs()?.setItem(tokenScopePrefKey, metricMode); } catch {}
             cachedAggKey = '';
             renderHomePanel(true);
-          }, { ...dAct('data-metric-mode', mId, metricMode === mId), 'aria-pressed': String(metricMode === mId) }));
+          }, { ...dAct('data-metric-mode', mId, metricMode === mId), 'aria-pressed': String(metricMode === mId), title: mTip }));
         }
         ap(headRight, metrics);
         const ranges = dv(HC + 'ranges');

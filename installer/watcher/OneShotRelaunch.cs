@@ -247,7 +247,7 @@ namespace AgyClaudeStyle.Watcher
 
             BareHostProcessInfo bare = CdpHelper.FindBareAntigravityMainProcess();
             if (bare == null) { WriteResult(outFile, true, "no bare host", null); return Task.FromResult(0); }
-            if (bare.UptimeMs < 8000L || CdpHelper.HasPromptedForHost(bare.Pid, bare.StartTimeMs, _baseDir, _pluginDir))
+            if (bare.UptimeMs < 8000L || CdpHelper.HasPromptedForHost(bare.Pid, bare.StartTimeMs, _baseDir, _pluginDir, bare.ExePath))
             {
                 WriteResult(outFile, true, "bare host ineligible or already prompted", null);
                 return Task.FromResult(0);
@@ -267,9 +267,9 @@ namespace AgyClaudeStyle.Watcher
             string defaultWatcherDir = GetDefaultWatcherInstallDir();
             string shortcutStateDir = !string.IsNullOrEmpty(_pluginDir) ? _pluginDir : _baseDir;
             CdpHelper.EnsureAntigravityShortcutsOptIn(_baseDir, defaultWatcherDir, shortcutStateDir, Log);
-            CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, "prompted", _baseDir, _pluginDir);
+            CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, "prompted", _baseDir, _pluginDir, bare.ExePath);
             bool confirmed = CdpHelper.PromptUserForCdpRelaunch();
-            CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, confirmed ? "yes" : "no", _baseDir, _pluginDir);
+            CdpHelper.RecordPromptedForHost(bare.Pid, bare.StartTimeMs, confirmed ? "yes" : "no", _baseDir, _pluginDir, bare.ExePath);
             if (!confirmed)
             {
                 Log("[once-relaunch-prompt] User declined relaunch for bare host PID " + bare.Pid);

@@ -1908,8 +1908,8 @@ test('Windows C# installer & watcher bilingual i18n coverage: InstallerI18n cont
   ]) {
     assert.ok(setupCs.includes(`"${phrase}"`), `setup/Program.cs must include English UI phrase: ${phrase}`);
   }
-  assert.ok(cdpCs.includes('"Obsidian Prism · Restore UI Connection"'));
-  assert.ok(cdpCs.includes('Reopen Antigravity now to restore the Obsidian Prism interface?'));
+  assert.ok(cdpCs.includes('"Enable Obsidian Prism Connection"'));
+  assert.ok(cdpCs.includes('Repair and reopen the window now?'));
 
   // 4. Static audit: every non-comment CJK string literal in the 3 C# files must be inside InstallerI18n.Tr/TrFormat
   // (except explicit CJK keyword matching in IndexOf), and every Tr/TrFormat call must have a clean non-CJK English second arg.
@@ -2133,6 +2133,8 @@ test(
           '    res["textZh"] = CdpHelper.GetCdpRelaunchPromptText();',
           '    Thread.CurrentThread.CurrentUICulture = new CultureInfo("zh-TW");',
           '    res["cultureZhTw"] = InstallerI18n.EffectiveLang;',
+          '    res["captionZhTw"] = CdpHelper.GetCdpRelaunchPromptCaption();',
+          '    res["textZhTw"] = CdpHelper.GetCdpRelaunchPromptText();',
           '    Environment.SetEnvironmentVariable("AG_PRISM_LANG", "en");',
           '    res["envEnOverZh"] = InstallerI18n.EffectiveLang;',
           '    Thread.CurrentThread.CurrentUICulture = new CultureInfo("en-US");',
@@ -2198,13 +2200,15 @@ test(
       assert.equal(out.parsePairOk, true);
       assert.equal(out.parseEqOk, true);
 
-      assert.equal(out.captionEn, 'Obsidian Prism · Restore UI Connection');
+      assert.equal(out.captionEn, 'Enable Obsidian Prism Connection');
       assert.equal(/[\u4e00-\u9fa5]/.test(out.captionEn), false);
       assert.equal(/[\u4e00-\u9fa5]/.test(out.textEn), false);
-      assert.ok(out.textEn.includes('--remote-debugging-port=0'));
+      assert.equal(out.textEn.includes('--remote-debugging-port=0'), false, 'English relaunch prompt must avoid CLI jargon');
       assert.ok(out.textEn.includes('Obsidian Prism'));
-      assert.ok(out.captionZh.includes('恢复界面连接'));
-      assert.ok(out.textZh.includes('--remote-debugging-port=0'));
+      assert.ok(out.captionZh.includes('启用 Obsidian Prism 连接'));
+      assert.equal(out.textZh.includes('--remote-debugging-port=0'), false, 'Chinese relaunch prompt must avoid CLI jargon');
+      assert.ok(out.captionZhTw.includes('啟用 Obsidian Prism 連線'));
+      assert.ok(out.textZhTw.includes('24 小時內不再提示'));
 
       // Verify English WinForms button labels fit comfortably inside 96-DPI button widths with >= 12px horizontal padding
       assert.ok(out.widths.uninstallEn <= 136 - 12, `Uninstall & Reset width ${out.widths.uninstallEn}px exceeds safe fit in 136px`);

@@ -7,9 +7,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [1.1.0-beta.4] - 2026-12-14
 
-> **Obsidian Prism `v1.1.0-beta.4` (Preview)** delivers **Complete Windows `watcher.exe` De-Residency & On-Demand Zero-Resident Windows Helper Architecture (`0` background watcher process, one-shot independent archive/relaunch execution, and bare-host relaunch prompt)**, **Coalesced Live Usage Telemetry Writeback & Home Studio All/Billable Toggle (`#438`, `#422`)**, **Complete `zh-TW` Localization Packs, Slash/Popup Debounce & `Extra High` Descender Fix (`#429`)**, **`updateChannel` Beta Self-Update Propagation & Hardened Linux `.tar.gz` Updater (`PR #354`)**, and **OpenCode Session Header Forwarding (`#439`, `PR #440`)**.
+> **Obsidian Prism `v1.1.0-beta.4` (Preview)** delivers **Complete Windows `watcher.exe` De-Residency & On-Demand Zero-Resident Windows Helper Architecture (`0` background watcher process, one-shot independent archive/relaunch execution, and 24h-cooled bare-host relaunch prompt)**, **Coalesced Live Usage Telemetry Writeback & Home Studio Total/Billable Toggle (`#438`, `#422`)**, **Complete `zh-TW` Localization Packs, Live Slash Popup Fix & `Extra High` Descender Fix (`#429`)**, **`updateChannel` Beta Self-Update Propagation, Accurate Manual-Update Notice & Hardened Linux `.tar.gz` Updater (`PR #354`)**, and **OpenCode Session Header Forwarding (`#439`, `PR #440`)**.
 >
-> **Obsidian Prism `v1.1.0-beta.4`（预览版）**带来：**Windows `watcher.exe` 彻底去常驻化与按需零常驻辅助进程架构（日常后台 0 常驻进程、一次性独立归档/重启执行与裸启宿主按需弹窗引导）**、**实时用量遥测防污染聚合回写与 Home Studio 全部/计费切换开关（`#438`、`#422`）**、**完整繁体中文 `zh-TW` 词库包、斜杠指令/浮窗防抖及 `Extra High` 字体下伸笔画防裁切（`#429`）**、**`updateChannel` Beta 检查通道透传与加固版 Linux `.tar.gz` 自更新器（`PR #354`）**，以及 **OpenCode 会话请求头透传（`#439`、`PR #440`）**。
+> **Obsidian Prism `v1.1.0-beta.4`（预览版）**带来：**Windows `watcher.exe` 彻底去常驻化与按需零常驻辅助进程架构（日常后台 0 常驻进程、一次性独立归档/重启执行与含 24h 防打扰冷却的裸启宿主按需弹窗引导）**、**实时用量遥测防污染聚合回写与 Home Studio 总计/计费切换开关（`#438`、`#422`）**、**完整繁体中文 `zh-TW` 词库与全链路地道正体术语清洗、实机 `/` 斜杠弹层汉化修复及 `Extra High` 字体下伸笔画防裁切（`#429`）**、**`updateChannel` Beta 检查通道透传、更新状态准确提示与加固版 Linux `.tar.gz` 自更新器（`PR #354`）**，以及 **OpenCode 会话请求头透传（`#439`、`PR #440`）**。
 >
 > *3D Periodic Table Console attribution: optional `periodic-keyboard-3d` DLC assets build upon [RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console) under GPL-3.0.*
 
@@ -28,17 +28,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Zero-Residency Windows Watcher (`obsidian-prism-watcher.exe`)**:
   - Eliminated the Windows Login Startup shortcut (`Startup\Obsidian-Prism.lnk`) and persistent background `--watch` daemon; Windows installation now leaves **`0` running watcher processes** and operates strictly on demand.
   - Replaced resident polling with three independent one-shot helpers launched only when triggered by archive/restart or bare-host CDP detection: `--once-archive` (with a `210s` timeout guard and `180s` archive execution window), `--once-relaunch`, and `--once-relaunch-prompt` (preserving bare-launch Antigravity detection when debugging is disabled).
-  - Enforced bidirectional safety preflight checks before execution, automatic exit upon task completion, `watch.log` diagnostics across `--once-*` runs, and safe refusal in `relaunch-helper.cjs` (`WATCHER_REQUIRED_WIN32_SIDECAR`) when a usable Windows helper is unavailable.
+  - Enforced bidirectional safety preflight checks before execution, automatic exit upon task completion, `watch.log` diagnostics across `--once-*` runs, a 24-hour decline cooldown plus Prism Dock System toggle (`autoPromptCdpRelaunch`) with trilingual plain-language prompts, and safe refusal in `relaunch-helper.cjs` (`WATCHER_REQUIRED_WIN32_SIDECAR`) when a usable Windows helper is unavailable.
 - **Hardened Linux `.tar.gz` Silent Self-Updater & `updateChannel` Propagation ([PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354))**:
   - Integrated the Linux portable `.tar.gz` updater (`src/daemon/linux-release-updater.mjs`) with SHA-256 verification before extraction, strict `typeFlag` symlink/hardlink/special-entry rejection, scoped PAX `x` `path=` parsing, `ELECTRON_RUN_AS_NODE=1` support, and `--target <rootDir>` pass-through to `tools/install-plugin.cjs --install`.
-  - Forwarded `updateChannel` (`stable` / `beta`) cleanly across Prism Dock update checks, sidecar IPC, and GitHub release queries.
+  - Forwarded `updateChannel` (`stable` / `beta`) cleanly across Prism Dock update checks, sidecar IPC, and GitHub release queries; prevented false "Update applied" toasts when `manualRequired` is set; and mapped SHA-256 checksum / archive safety error codes cleanly in Prism Dock human-readable errors.
 
 #### Telemetry Rollup Reliability, `zh-TW` Localization & OpenCode Support
-- **Live Usage Telemetry Coalescing & Home Studio Rollup Filter (`#438`, `#422`)**:
+- **Live Usage Telemetry Coalescing & Home Studio Total/Billable Filter (`#438`, `#422`)**:
   - Wired `MetricsStore` live `session()` / delegated subagent `onSource()` usage callbacks into `telemetry-cache` with 3.5s coalesced writeback, monotonic non-decreasing deltas, remote isolation, immediate flush on hero return / step delta / exit, and self-healing against legacy `{calls:1, total:0}` stub poisoning.
-  - Added an **All / Billable** rollup toggle in Home Studio and eliminated local-date UTC+10 rollover drift in telemetry tests.
-- **Complete `zh-TW` Localization, Slash/Popup Debounce & `Extra High` Descender Fix (`#429`)**:
-  - Expanded `hostI18n` and `swarmI18n` Traditional Chinese (`zh-TW`) phrase and pattern coverage alongside slash-command / floating popup debounce improvements (`#429`), and fixed `Extra High` model-trigger descender clipping.
+  - Added a **Total / Billable** rollup toggle in Home Studio (with native cache-exclusion hover tooltips, synchronized billable reading-equivalent copy, full `Favorite model` label fit, and local-date telemetry test stabilization).
+- **Complete `zh-TW` Localization, Live Slash Popup Fix & `Extra High` Descender Fix (`#429`)**:
+  - Expanded `hostI18n` and `swarmI18n` Traditional Chinese (`zh-TW`) phrase and pattern coverage alongside native Taiwanese UI terminology cleanup across Dock, context menu, and effort pickers (`#429`); fixed live `/` slash-command popup description translation while keeping command tokens untranslated; and fixed `Extra High` model-trigger descender clipping across main and sidebar triggers.
 - **OpenCode Session Header Forwarding (`#439`, [PR #440](https://github.com/RMvdesi/obsidian-prism/pull/440))**:
   - Automatically injects a process-scoped `x-opencode-session` header strictly for `opencode.ai` / `*.opencode.ai` hostnames when absent, resolving `/zen/go/v1` `400 MissingSessionID` errors.
 
@@ -50,16 +50,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Windows `obsidian-prism-watcher.exe` 零常驻重构**：
   - 彻底移除开机自启快捷方式（`Startup\Obsidian-Prism.lnk`）与 `--watch` 常驻进程，Windows 安装完成后保持 **0 个常驻 Watcher 进程**，仅在必要时按需拉起。
   - 将原常驻轮询重构为三大独立一次性助手：`--once-archive`、`--once-relaunch` 与 `--once-relaunch-prompt`（保留裸启 Antigravity 无调试端口时的弹窗重启引导），仅在归档重启或裸启端口引导时按需独立拉起、完事自动退出。
-  - 内置 `210s` 超时保护（`180s` 归档执行窗口）、双向安全预检与 `--once-*` 全程 `watch.log` 诊断日志；当 Windows 缺少可用辅助程序时，`relaunch-helper.cjs` 会安全拒绝非受控重启（`WATCHER_REQUIRED_WIN32_SIDECAR`）。
+  - 内置 `210s` 超时保护（`180s` 归档执行窗口）、双向安全预检与 `--once-*` 全程 `watch.log` 诊断日志，并配备三语大白话弹窗文案、点击「否」后 `24` 小时同版本免打扰冷却与 Prism Dock 系统页独立开关；当 Windows 缺少可用辅助程序时，`relaunch-helper.cjs` 会安全拒绝非受控重启（`WATCHER_REQUIRED_WIN32_SIDECAR`）。
 - **Linux `.tar.gz` 静默自更新器与 `updateChannel` 透传（[PR #354](https://github.com/RMvdesi/obsidian-prism/pull/354)）**：
   - 合入 Linux 便携版自更新器（`src/daemon/linux-release-updater.mjs`），在解压前强制校验 SHA-256，严格拒收符号链接/硬链接/特殊 `typeFlag` 与越界 PAX `x` `path=`，兼容 `ELECTRON_RUN_AS_NODE=1` 并向 `install-plugin.cjs --install` 准确传递 `--target <rootDir>`。
-  - 修复 Prism Dock 更新检查与守护进程 IPC 中的 `updateChannel`（`stable` / `beta`）通道透传。
+  - 修复 Prism Dock 更新检查与守护进程 IPC 中的 `updateChannel`（`stable` / `beta`）通道透传，修正需手动更新平台误报“更新已应用”的问题，并为更新校验/归档安全错误码补齐 11 语人话提示。
 
 #### 实时用量遥测聚合、繁体中文 `zh-TW` 词库与 OpenCode 适配
-- **实时用量回写防污染与 Home Studio 全部/计费切换（`#438`、`#422`）**：
-  - 打通 `MetricsStore` 会话与子代理实时用量回写至 `telemetry-cache`（3.5s 合并节流、单调递增保护、远端隔离、返回首页/步进/退出即时落盘），自愈 `{calls:1, total:0}` 占位污染，并在 Home Studio 新增 **全部 / 计费（All / Billable）** 统计切换；同步修复遥测同步单测的本地跨日时区边界问题。
-- **完整繁体中文 `zh-TW` 词库、斜杠/浮窗防抖与 `Extra High` 下伸笔画修复（`#429`）**：
-  - 扩充 `Ch4 hostI18n` 与 `Ch4.5 swarmI18n` 繁体中文（`zh-TW`）本地化覆盖并优化斜杠指令与浮窗防抖渲染（`#429`），同步修复底栏模型触发器 `Extra High` 下伸笔画裁切。
+- **实时用量回写防污染与 Home Studio 总计/计费切换（`#438`、`#422`）**：
+  - 打通 `MetricsStore` 会话与子代理实时用量回写至 `telemetry-cache`（3.5s 合并节流、单调递增保护、远端隔离、返回首页/步进/退出即时落盘），自愈 `{calls:1, total:0}` 占位污染，并在 Home Studio 新增 **总计 / 计费（Total / Billable）** 统计切换（附缓存排除悬停说明、计费态底部趣味换算句联动及最常用模型卡片完整展示 `Gemini 4 Neon (XHigh)`）；同步修复遥测同步单测的本地跨日时区边界问题。
+- **完整繁体中文 `zh-TW` 词库清洗、实机 `/` 斜杠弹层与 `Extra High` 下伸笔画修复（`#429`）**：
+  - 扩充 `Ch4 hostI18n` 与 `Ch4.5 swarmI18n` 繁体中文（`zh-TW`）覆盖并统一清洗 Dock、右键菜单及周期表中的地道正体术语（`#429`）；打通输入框 `/` 斜杠弹层命令说明实时汉化（严守左侧命令标识保持英文），并同步修复主/侧栏模型触发器 `Extra High` 下伸笔画裁切。
 - **OpenCode 会话头透传（`#439`、[PR #440](https://github.com/RMvdesi/obsidian-prism/pull/440)）**：
   - 仅针对 `opencode.ai` / `*.opencode.ai` 主机名在缺失时自动注入进程级 `x-opencode-session` 请求头，解决 `/zen/go/v1` `400 MissingSessionID` 报错。
 

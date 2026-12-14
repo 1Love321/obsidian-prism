@@ -174,7 +174,8 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
 提前耗尽|提前耗盡|Depleting early|早期枯渇予測|조기 소진 예상|Se agota pronto|Épuisement rapide|Bald erschöpft|Erken tükeniyor|Sắp cạn sớm|Esgotando cedo
 配速偏紧|配速偏緊|Burning fast|消費やや速め|소모 빠름|Consumo rápido|Conso rapide|Hoher Verbrauch|Hızlı tüketim|Tiêu thụ nhanh|Consumo rápido
 配额充裕|配額充裕|On track|ペース良好|정상 페이스|En rango|Dans les temps|Im Plan|Normal tempo|Ổn định|No ritmo
-待命充裕|待命充裕|Standby|待機中|대기 중|En espera|En veille|Bereit|Beklemede|Sẵn sàng|Em espera`.split('\n').map((s) => s.split('|'));
+待命充裕|待命充裕|Standby|待機中|대기 중|En espera|En veille|Bereit|Beklemede|Sẵn sàng|Em espera
+你的计费 Token 用量相当于 {c} 本{t}。|您的計費 Token 用量相當於 {c} 本{t}。|Your billable token usage equals ~{c}× {t}.|課金トークン使用量は{t} {c} 冊分に相当します。|과금 토큰 사용량은 {t} 약 {c}권 분량입니다.|Tu uso de tokens facturables equivale a ~{c}× {t}.|Vos jetons facturés équivalent à ~{c}× {t}.|Dein berechneter Token-Verbrauch entspricht ~{c}× {t}.|Ücretli token kullanımınız yaklaşık {c} adet {t} değerindedir.|Lượng token tính phí tương đương ~{c}× cuốn {t}.|Seu uso de tokens cobráveis equivale a ~{c}× {t}.`.split('\n').map((s) => s.split('|'));
   const t8 = (i, l) => pick8(L8_T[i], l);
 
   // ── v0.9.1 Unified Quota Pools (Gemini + Claude / GPT) & Linear Depletion Forecast ──
@@ -374,7 +375,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
         const pk = isN(bPk) && fin(bPk) ? mx(0, mn(0.999999, bPk)) : 0.07;
         let idx = mn(HOME_BOOKS.length - 1, fl(pk * HOME_BOOKS.length));
         while (idx >= 0 && totT < HOME_BOOKS[idx].tokens) idx -= 1;
-        if (idx >= 0) { const b = HOME_BOOKS[idx], l = resolveLang(zh); funBook = t8(0, l).replace('{c}', fmtHC(mx(1, rd(totT / b.tokens)))).replace('{t}', hBkT(b, l)); }
+        if (idx >= 0) { const b = HOME_BOOKS[idx], l = resolveLang(zh); funBook = t8(metricMode === 'billable' ? 9 : 0, l).replace('{c}', fmtHC(mx(1, rd(totT / b.tokens)))).replace('{t}', hBkT(b, l)); }
       }
       const cSt = hRngS(rObj.days > 0 && rObj.days < 30 ? rObj.days : 30, nowD);
       return {

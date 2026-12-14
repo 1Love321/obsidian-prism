@@ -399,14 +399,14 @@ function createTestEnv(initialTime = 1000) {
   };
 }
 
-test('dictionary hygiene: vendor/host-i18n/zh-CN.json has 4891 exact + 472 patterns, zero private terms, compact JSON, and safe regexes', () => {
+test('dictionary hygiene: vendor/host-i18n/zh-CN.json has 4901 exact + 472 patterns, zero private terms, compact JSON, and safe regexes', () => {
   const dictPath = path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json');
   const raw = fs.readFileSync(dictPath, 'utf8');
   assert.equal(raw.includes('\n  '), false, 'zh-CN.json must be compact JSON without pretty-print indentation');
 
   const dict = JSON.parse(raw);
   const exactKeys = Object.keys(dict.exact || {});
-  assert.equal(exactKeys.length, 4891);
+  assert.equal(exactKeys.length, 4901);
   assert.equal((dict.patterns || []).length, 472);
   assert.equal(dict.exact.Auto, undefined, 'Effort tier "Auto" must stay excluded from host-i18n exact dictionary');
   assert.equal(dict.exact.Uninstall, '卸载');
@@ -6230,7 +6230,7 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
   const swTwDict = JSON.parse(swTwRaw);
   assert.equal(twDict.locale, 'zh-TW');
   assert.equal(swTwDict.locale, 'zh-TW');
-  assert.equal(Object.keys(twDict.exact).length, 4891);
+  assert.equal(Object.keys(twDict.exact).length, 4901);
   assert.equal(twDict.patterns.length, 472);
   assert.equal(Object.keys(swTwDict.exact).length, 201);
   assert.equal(swTwDict.patterns.length, 56);
@@ -6329,7 +6329,9 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
   const monaco = envPop.makeEl('div', { className: 'monaco-editor', text: 'Terminal' });
   const diffBox = envPop.makeEl('div', { className: 'diff-view', text: 'Copy' });
   convWrap.append(userMsg, asstMsg, planner, entityPill, attachedPill, docChip, preBlock, codeBlock, monaco, diffBox);
-  envPop.doc.body.append(agentBox, convWrap);
+  const convView = envPop.makeEl('div', { attrs: { 'data-testid': 'conversation-view' } });
+  convView.append(convWrap, agentBox);
+  envPop.doc.body.append(convView);
 
   const instPop = runtime.mountHostI18n({
     root: envPop.win,
@@ -6357,10 +6359,11 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
   const slashMenu = envPop.makeEl('div', { attrs: { role: 'listbox' } });
   const optCompact = envPop.makeEl('div', { attrs: { role: 'option' } });
   const cmdId = envPop.makeEl('span', { text: '/compact' });
+  const cmdMenuTok = envPop.makeEl('span', { attrs: { 'data-testid': 'menu-option-label' }, text: 'Compact' });
   const cmdDesc = envPop.makeEl('span', { text: 'Compact Mode' });
   const cmdCode = envPop.makeEl('code', { text: 'Settings' });
   const cmdMention = envPop.makeEl('span', { text: '@coordinator' });
-  optCompact.append(cmdId, cmdDesc, cmdCode, cmdMention);
+  optCompact.append(cmdId, cmdMenuTok, cmdDesc, cmdCode, cmdMention);
   const optPlan = envPop.makeEl('div', { attrs: { role: 'option' } });
   const planId = envPop.makeEl('span', { text: '/plan' });
   const planDesc = envPop.makeEl('span', { text: 'Search Settings' });
@@ -6388,6 +6391,7 @@ test('Issue #429: zh-TW on-demand Ch4/Ch4.5 routing, dictionary hygiene, liveCfg
 
   // Slash descriptions & plugin dialog translated; command IDs and #401 zones untouched
   assert.equal(cmdId.textContent, '/compact');
+  assert.equal(cmdMenuTok.textContent, 'Compact');
   assert.equal(planId.textContent, '/plan');
   assert.equal(cmdMention.textContent, '@coordinator');
   assert.equal(cmdCode.textContent, 'Settings');

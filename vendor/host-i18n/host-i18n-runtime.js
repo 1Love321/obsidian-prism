@@ -56,7 +56,7 @@ var CHAT_PROSE_ATTRS = 'data-markdown-root|data-message-content|data-message-id'
 var CHAT_PROSE_TESTIDS = { 'user-message': 1, 'assistant-message': 1, 'user-message-bubble': 1, 'user-message-content': 1, 'user-input-step': 1, 'planner-response-text': 1, 'artifact-view': 1, 'side-question-panel': 1, 'side-question-conversation': 1, 'subagent-tab-conversation': 1, 'terminal-output': 1, 'background-task-command': 1, 'entity-pill': 1, 'attached-context-pill': 1, 'user-message-document-chip': 1, 'artifact-card': 1, 'bubble-artifact-card': 1 };
 var INTERACTIVE_CHAT_TESTIDS = toLookupMap('permissions-selector-trigger|plan-command-fyi-alert|changed-files-card-header|worked-for-collapsible|tool-group-collapsible|step-plan-chip|thinking-collapsible-trigger');
 var USER_CONTENT_BOUNDARY = {
-testids: toLookupMap('conversation-list-sidebar|conversation-row-sidebar|project-header|workspace-switcher|home-greeting|conversation-navigator|editor-tabs|file-tabs|file-tab|editor-tab|commentable-content'),
+testids: toLookupMap('conversation-list-sidebar|conversation-row-sidebar|project-header|workspace-switcher|home-greeting|conversation-navigator|editor-tabs|file-tabs|file-tab|editor-tab|commentable-content|menu-option-label'),
 classes: 'tabs-container|tab-label|monaco-icon-label|editor-tabs|file-tabs'.split('|'),
 attrs: 'data-resource-name|data-uri|data-file-path|data-file-href|data-omni-path'.split('|'),
 };
@@ -466,11 +466,12 @@ function measureSafeBoundaryDepth(el) {
 if (!el) return { blocked: false, canDescendConv: false, state: 0, remDepth: _MSBD, inStep: false, inStepControl: false };
 var startEl = el.nodeType === 3 ? el.parentElement || el.parentNode : el;
 if (!startEl || startEl.nodeType !== 1) return { blocked: false, canDescendConv: false, state: 0, remDepth: _MSBD, inStep: false, inStepControl: false };
-var cur = startEl, sawInteractiveChrome = false, sawConvStream = false, blockedByConvStream = false, sawPanel = false, sawPopup = false, sawSlashPopupRole = false, sawAutoscrollViewport = false, inStep = false, inStepControl = false, stepChecked = false, depth = 0;
+var cur = startEl, sawInteractiveChrome = false, sawConvStream = false, blockedByConvStream = false, sawPanel = false, sawPopup = false, sawSlashPopupRole = false, sawAutoscrollViewport = false, sawAgentInputBox = false, inStep = false, inStepControl = false, stepChecked = false, depth = 0;
 while (cur && depth < _MSBD) {
 if (cur.nodeType === 1) {
 var tid = getTid(cur);
 if (tid === 'autoscroll-viewport') sawAutoscrollViewport = true;
+if (tid === 'agent-input-box') sawAgentInputBox = true;
 if (_idi(cur, tid)) return { blocked: true, canDescendConv: false, state: -1, remDepth: -1, inStep: inStep, inStepControl: inStepControl };
 if (isModelPanelPopupSelf(cur) && !sawPanel) sawPopup = true;
 if (_imss(cur, tid)) sawPanel = true;
@@ -489,7 +490,7 @@ if (sn.nodeType === 1 && _ista(sn)) return { blocked: true, canDescendConv: fals
 }
 if (_ics(cur)) {
 sawConvStream = true;
-if (!sawInteractiveChrome && !(sawSlashPopupRole && !sawAutoscrollViewport && tid === 'agent-input-box')) blockedByConvStream = true;
+if (!sawInteractiveChrome && !(sawSlashPopupRole && !sawAutoscrollViewport && sawAgentInputBox)) blockedByConvStream = true;
 }
 }
 cur = cur.parentElement || cur.parentNode;
