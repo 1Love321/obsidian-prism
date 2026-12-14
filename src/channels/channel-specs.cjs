@@ -480,13 +480,13 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   }),
   defineSpec({
     id: 'contextGuard', channelNumber: 24, order: 240, tier: 'addon', topLevelPack: true,
-    label: 'Context Guard & Auto-Compact', configKeys: ['contextGuard', 'compactThreshold', 'language', 'motionLevel', 'performanceMode'],
-    files: ['vendor/context-guard/context-guard-i18n.js', 'vendor/context-guard/context-guard-shield.js', 'vendor/context-guard/context-guard-client.js'],
-    mountGlobal: '__agPrismContextGuard', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 64 * 1024,
+    label: 'Context Guard & Auto-Compact', configKeys: ['contextGuard', 'compactThreshold', 'contextGuardMode', 'language', 'motionLevel', 'performanceMode'],
+    files: ['vendor/context-guard/context-guard-i18n.js', 'vendor/context-guard/context-guard-ui.js', 'vendor/context-guard/context-guard-shield.js', 'vendor/context-guard/context-guard-client.js'],
+    mountGlobal: '__agPrismContextGuard', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 96 * 1024,
     probeLines: stdProbe('hasContextGuard', 'contextGuardCodeHash', '__agPrismContextGuard', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: { skippedField: 'contextGuardSkipped', cdpShouldFn: 'shouldEnableContextGuard', cdpBuildFn: 'buildContextGuardChannel', cdpRemoveConst: 'CONTEXT_GUARD_REMOVE_EXPRESSION' },
     defaultShouldEnable: (cfg) => cfg?.contextGuard === 'on' || cfg?.contextGuard === true,
-    cfgSig: (cfg) => (cfg?.contextGuard === 'on' || cfg?.contextGuard === true ? `on:${String(cfg?.compactThreshold || '80')}:${resolveChannelLocaleSig(cfg)}` : 'off'),
+    cfgSig: (cfg) => (cfg?.contextGuard === 'on' || cfg?.contextGuard === true ? `on:${String(cfg?.compactThreshold || '80')}:${String(cfg?.contextGuardMode || 'auto')}:${resolveChannelLocaleSig(cfg)}` : 'off'),
   }),
   defineSpec({
     id: 'composerDrafts', channelNumber: 25, order: 250, tier: 'addon', topLevelPack: true,

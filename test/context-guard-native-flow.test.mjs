@@ -6,8 +6,8 @@ import vm from 'node:vm';
 import { assertCssHygiene, assertFileHygiene } from './helpers/mini-dom.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const CG_FILES = ['vendor/context-guard/context-guard-i18n.js', 'vendor/context-guard/context-guard-shield.js', 'vendor/context-guard/context-guard-client.js'];
-const [I18N_SRC, SHIELD_SRC, CLIENT_SRC] = CG_FILES.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+const CG_FILES = ['vendor/context-guard/context-guard-i18n.js', 'vendor/context-guard/context-guard-ui.js', 'vendor/context-guard/context-guard-shield.js', 'vendor/context-guard/context-guard-client.js'];
+const [I18N_SRC, UI_SRC, SHIELD_SRC, CLIENT_SRC] = CG_FILES.map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'));
 const MODE_KEY = 'ag-prism:context-guard:prefs.v1', PENDING_KEY = 'agPrism.pendingCleanRestart.v1';
 const CID_1 = '11111111-1111-4111-8111-111111111111', CID_2 = '22222222-2222-4222-8222-222222222222';
 const PILL_SEL = '[data-testid="ag-prism-context-guard-pill"]', CD_SEL = '[data-testid="ag-prism-context-guard-countdown"]', DRW_SEL = '[data-testid="ag-prism-cg-brief-drawer"]';
@@ -27,150 +27,79 @@ function loadCg(win, doc) {
     sessionStorage: win.sessionStorage, localStorage: win.localStorage, setTimeout, clearTimeout, setInterval, clearInterval, Date, URL, encodeURIComponent, decodeURIComponent,
   });
   ctx.globalThis = win.globalThis = ctx;
-  for (const [s, n] of [[I18N_SRC, 'i18n'], [SHIELD_SRC, 'shield'], [CLIENT_SRC, 'client']]) vm.runInContext(s, ctx, { filename: `context-guard-${n}.js` });
-  return { i18n: ctx.__agPrismContextGuardI18n, shield: ctx.__agPrismContextGuardShield, client: ctx.__agPrismContextGuardFactory };
+  for (const [s, n] of [[I18N_SRC, 'i18n'], [UI_SRC, 'ui'], [SHIELD_SRC, 'shield'], [CLIENT_SRC, 'client']]) vm.runInContext(s, ctx, { filename: `context-guard-${n}.js` });
+  return { i18n: ctx.__agPrismContextGuardI18n, ui: ctx.__agPrismContextGuardUi, shield: ctx.__agPrismContextGuardShield, client: ctx.__agPrismContextGuardFactory };
 }
 
-function splitTop(s, sep) {
-  const out = [];
-  for (let i = 0, c = '', b = 0, q = ''; i <= s.length; i++) {
-    const ch = s[i];
-    if (i === s.length) { if (c.trim()) out.push(c.trim()); break; }
-    if (q) { c += ch; if (ch === q && s[i - 1] !== '\\') q = ''; }
-    else if (ch === '"' || ch === "'") { q = ch; c += ch; }
-    else if (!b && ch === sep) { if (c.trim()) out.push(c.trim()); c = ''; }
-    else { if (ch === '[') b++; else if (ch === ']' && b) b--; c += ch; }
-  }
-  return out;
+function splitTop(s,sep){
+ const out=[];
+ for(let i=0,c='',b=0,q='';i<=s.length;i++){
+  const ch=s[i];if(i===s.length){if(c.trim())out.push(c.trim());break}
+  if(q){c+=ch;if(ch===q&&s[i-1]!=='\\')q=''}else if(ch==='"'||ch==="'"){q=ch;c+=ch}else if(!b&&ch===sep){if(c.trim())out.push(c.trim());c=''}else{if(ch==='[')b++;else if(ch===']'&&b)b--;c+=ch}
+ }
+ return out;
 }
-
-function matchSimple(el, sel) {
-  let r = sel.trim(), m;
-  if (!r || el?.nodeType !== 1) return false;
-  if ((m = /^[a-zA-Z0-9_-]+/.exec(r))) { if (el.tagName !== m[0].toUpperCase()) return false; r = r.slice(m[0].length); }
-  while (r) {
-    if (r[0] === '#' && (m = /^#([a-zA-Z0-9_-]+)/.exec(r))) { if (el.id !== m[1]) return false; }
-    else if (r[0] === '.' && (m = /^\.((?:\\.|[a-zA-Z0-9_-])+)/.exec(r))) { if (!String(el.className || '').split(/\s+/).includes(m[1].replace(/\\(.)/g, '$1'))) return false; }
-    else if (r[0] === '[' && (m = /^\[([a-zA-Z0-9_-]+)(?:([*^]?=)(?:"([^"]*)"|'([^']*)'))?(?:\s+(i))?\]/.exec(r))) {
-      if (!el.hasAttribute(m[1])) return false;
-      if (m[2]) {
-        const w = m[3] ?? m[4] ?? '', raw = String(ga(el, m[1]) || ''), a = m[5] ? raw.toLowerCase() : raw, b = m[5] ? w.toLowerCase() : w;
-        if ((m[2] === '=' && a !== b) || (m[2] === '*=' && !a.includes(b)) || (m[2] === '^=' && !a.startsWith(b))) return false;
-      }
-    } else return false;
-    r = r.slice(m[0].length);
-  }
-  return true;
+function matchSimple(el,sel){
+ let r=sel.trim(),m;if(!r||el?.nodeType!==1)return false;
+ if((m=/^[a-zA-Z0-9_-]+/.exec(r))){if(el.tagName!==m[0].toUpperCase())return false;r=r.slice(m[0].length)}
+ while(r){
+  if(r[0]==='#'&&(m=/^#([a-zA-Z0-9_-]+)/.exec(r))){if(el.id!==m[1])return false}
+  else if(r[0]==='.'&&(m=/^\.((?:\\.|[a-zA-Z0-9_-])+)/.exec(r))){if(!String(el.className||'').split(/\s+/).includes(m[1].replace(/\\(.)/g,'$1')))return false}
+  else if(r[0]==='['&&(m=/^\[([a-zA-Z0-9_-]+)(?:([*^]?=)(?:"([^"]*)"|'([^']*)'))?(?:\s+(i))?\]/.exec(r))){
+   if(!el.hasAttribute(m[1]))return false;
+   if(m[2]){const w=m[3]??m[4]??'',raw=String(ga(el,m[1])||''),a=m[5]?raw.toLowerCase():raw,b=m[5]?w.toLowerCase():w;if((m[2]==='='&&a!==b)||(m[2]==='*='&&!a.includes(b))||(m[2]==='^='&&!a.startsWith(b)))return false}
+  }else return false;
+  r=r.slice(m[0].length);
+ }
+ return true;
 }
-
-const matchSel = (el, list) => splitTop(String(list || ''), ',').some((sel) => {
-  const p = splitTop(sel, ' ');
-  if (!p.length || !matchSimple(el, p[p.length - 1])) return false;
-  let cur = el.parentNode;
-  for (let i = p.length - 2; i >= 0; i--) { while (cur && !matchSimple(cur, p[i])) cur = cur.parentNode; if (!cur) return false; cur = cur.parentNode; }
-  return true;
+const matchSel=(el,list)=>splitTop(String(list||''),',').some((sel)=>{
+ const p=splitTop(sel,' ');if(!p.length||!matchSimple(el,p[p.length-1]))return false;let cur=el.parentNode;
+ for(let i=p.length-2;i>=0;i--){while(cur&&!matchSimple(cur,p[i]))cur=cur.parentNode;if(!cur)return false;cur=cur.parentNode}return true;
 });
-
-function createEnv({ cid = CID_1, lang = 'en', pulse = true, lexical = false, strictFocus = false, sendBtn = true, consumeSend = true } = {}) {
-  const doc = { documentElement: null, head: null, body: null, hidden: false, title: 'Antigravity', activeElement: null, createElement: (t) => makeEl(t), getElementById: (id) => doc.documentElement.querySelector(`#${id}`) };
-  for (const m of ['querySelector', 'querySelectorAll', 'addEventListener', 'removeEventListener', 'dispatchEvent']) doc[m] = (...a) => doc.documentElement[m](...a);
-
-  function makeEl(tag = 'div') {
-    const attrs = new Map(), handlers = new Map(), children = [];
-    const setP = (c, p) => { c.parentNode = c.parentElement = p; };
-    const el = {
-      tagName: String(tag).toUpperCase(), nodeType: 1, id: '', _cls: '', children,
-      parentNode: null, parentElement: null, hidden: false, disabled: false, value: '',
-      shadowRoot: null, host: null, _text: '', offsetHeight: 42, _strictFocus: false, _focusCalls: 0, style: {},
-      get className() { return el._cls; }, set className(v) { el._cls = String(v || ''); },
-      classList: { contains: (c) => el._cls.split(/\s+/).includes(c) },
-      get isConnected() { for (let p = el; p; p = p.parentNode || p.host) if (p === doc.documentElement) return true; return false; },
-      get firstChild() { return children[0] || null; },
-      get textContent() { return children.length ? el._text + children.map((c) => c.textContent).join('') : el._text; },
-      set textContent(v) { el._text = String(v ?? ''); for (const c of children) setP(c, null); children.length = 0; },
-      setAttribute(k, v) { const key = String(k), val = String(v); attrs.set(key, val); if (key === 'id') el.id = val; if (key === 'class') el._cls = val; },
-      getAttribute: (k) => (attrs.has(String(k)) ? attrs.get(String(k)) : null), hasAttribute: (k) => attrs.has(String(k)),
-      removeAttribute(k) { attrs.delete(String(k)); if (k === 'id') el.id = ''; },
-      appendChild(c) { if (!c) return c; if (c.parentNode) c.remove(); setP(c, el); children.push(c); return c; },
-      append(...ns) { for (const n of ns) el.appendChild(n); },
-      removeChild(c) { const i = children.indexOf(c); if (i >= 0) { children.splice(i, 1); setP(c, null); } return c; },
-      insertBefore(n, ref) { if (n.parentNode) n.remove(); setP(n, el); const i = children.indexOf(ref); if (i >= 0) children.splice(i, 0, n); else children.push(n); return n; },
-      remove() { el.parentNode?.removeChild?.(el); },
-      cloneNode(deep) { const cp = makeEl(el.tagName); cp._cls = el._cls; cp.id = el.id; cp.value = el.value; cp._text = el._text; for (const [k, v] of attrs) cp.setAttribute(k, v); if (deep) for (const c of children) cp.appendChild(c.cloneNode(true)); return cp; },
-      contains: (n) => n === el || children.some((c) => c === n || c.contains?.(n)), matches: (s) => matchSel(el, s),
-      closest(s) { for (let c = el; c; c = c.parentNode) if (c.matches?.(s)) return c; return null; },
-      querySelectorAll(s) { const out = []; const w = (n) => { for (const c of n.children || []) { if (c.matches?.(s)) out.push(c); w(c); } }; w(el); return out; },
-      querySelector: (s) => el.querySelectorAll(s)[0] || null,
-      getBoundingClientRect: () => ({ left: 120, top: 560, right: 680, bottom: 630, width: 560, height: 70 }),
-      addEventListener(ev, fn, o) { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push({ fn, o }); },
-      removeEventListener(ev, fn) { const a = handlers.get(ev), i = a ? a.findIndex((x) => x.fn === fn) : -1; if (i >= 0) a.splice(i, 1); },
-      dispatchEvent(ev) {
-        const evt = typeof ev === 'object' ? { ...ev } : { type: String(ev) };
-        let stop = false; evt.target = evt.target || el; evt.preventDefault = evt.preventDefault || (() => {});
-        evt.stopPropagation = evt.stopImmediatePropagation = () => { stop = true; };
-        for (let cur = el; cur && !stop; cur = evt.bubbles === false ? null : cur.parentNode) for (const h of [...(cur._handlers?.(evt.type) || [])]) h.fn(evt);
-        return true;
-      },
-      _handlers: (t) => handlers.get(t) || [],
-      click() { if (!el.disabled && ga(el, 'aria-disabled') !== 'true') el.dispatchEvent({ type: 'click', target: el, bubbles: true }); },
-      focus() { el._focusCalls += 1; if (!el._strictFocus) doc.activeElement = el; },
-      blur() { if (doc.activeElement === el) doc.activeElement = doc.body; },
-    };
-    return el;
-  }
-
-  const mk = (tag, attrs, parent, text) => {
-    const e = makeEl(tag);
-    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
-    if (text !== undefined) e.textContent = text;
-    parent?.appendChild(e); return e;
+function createEnv({cid=CID_1,lang='en',pulse=true,lexical=false,strictFocus=false,sendBtn=true,consumeSend=true}={}){
+ const doc={documentElement:null,head:null,body:null,hidden:false,title:'Antigravity',activeElement:null,createElement:(t)=>makeEl(t),getElementById:(id)=>doc.documentElement.querySelector(`#${id}`)};
+ for(const m of['querySelector','querySelectorAll','addEventListener','removeEventListener','dispatchEvent'])doc[m]=(...a)=>doc.documentElement[m](...a);
+ function makeEl(tag='div'){
+  const attrs=new Map(),handlers=new Map(),children=[],setP=(c,p)=>{c.parentNode=c.parentElement=p};
+  const el={
+   tagName:String(tag).toUpperCase(),nodeType:1,id:'',_cls:'',children,parentNode:null,parentElement:null,hidden:false,disabled:false,value:'',shadowRoot:null,host:null,_text:'',offsetHeight:42,_strictFocus:false,_focusCalls:0,style:{},
+   get className(){return el._cls},set className(v){el._cls=String(v||'')},classList:{contains:(c)=>el._cls.split(/\s+/).includes(c)},
+   get isConnected(){for(let p=el;p;p=p.parentNode||p.host)if(p===doc.documentElement)return true;return false},
+   get firstChild(){return children[0]||null},get textContent(){return children.length?el._text+children.map((c)=>c.textContent).join(''):el._text},
+   set textContent(v){el._text=String(v??'');for(const c of children)setP(c,null);children.length=0},
+   setAttribute(k,v){const key=String(k),val=String(v);attrs.set(key,val);if(key==='id')el.id=val;if(key==='class')el._cls=val},
+   getAttribute:(k)=>attrs.has(String(k))?attrs.get(String(k)):null,hasAttribute:(k)=>attrs.has(String(k)),removeAttribute(k){attrs.delete(String(k));if(k==='id')el.id=''},
+   appendChild(c){if(!c)return c;if(c.parentNode)c.remove();setP(c,el);children.push(c);return c},append(...ns){for(const n of ns)el.appendChild(n)},
+   removeChild(c){const i=children.indexOf(c);if(i>=0){children.splice(i,1);setP(c,null)}return c},
+   insertBefore(n,ref){if(n.parentNode)n.remove();setP(n,el);const i=children.indexOf(ref);if(i>=0)children.splice(i,0,n);else children.push(n);return n},
+   remove(){el.parentNode?.removeChild?.(el)},
+   cloneNode(deep){const cp=makeEl(el.tagName);cp._cls=el._cls;cp.id=el.id;cp.value=el.value;cp._text=el._text;for(const[k,v]of attrs)cp.setAttribute(k,v);if(deep)for(const c of children)cp.appendChild(c.cloneNode(true));return cp},
+   contains:(n)=>n===el||children.some((c)=>c===n||c.contains?.(n)),matches:(s)=>matchSel(el,s),closest(s){for(let c=el;c;c=c.parentNode)if(c.matches?.(s))return c;return null},
+   querySelectorAll(s){const out=[];const w=(n)=>{for(const c of n.children||[]){if(c.matches?.(s))out.push(c);w(c)}};w(el);return out},querySelector:(s)=>el.querySelectorAll(s)[0]||null,
+   getBoundingClientRect:()=>({left:120,top:560,right:680,bottom:630,width:560,height:70}),
+   addEventListener(ev,fn,o){if(!handlers.has(ev))handlers.set(ev,[]);handlers.get(ev).push({fn,o})},removeEventListener(ev,fn){const a=handlers.get(ev),i=a?a.findIndex((x)=>x.fn===fn):-1;if(i>=0)a.splice(i,1)},
+   dispatchEvent(ev){const evt=typeof ev==='object'?{...ev}:{type:String(ev)};let stop=false;evt.target=evt.target||el;evt.preventDefault=evt.preventDefault||(()=>{});evt.stopPropagation=evt.stopImmediatePropagation=()=>{stop=true};for(let cur=el;cur&&!stop;cur=evt.bubbles===false?null:cur.parentNode)for(const h of[...(cur._handlers?.(evt.type)||[])])h.fn(evt);return true},
+   _handlers:(t)=>handlers.get(t)||[],click(){if(!el.disabled&&ga(el,'aria-disabled')!=='true')el.dispatchEvent({type:'click',target:el,bubbles:true})},
+   focus(){el._focusCalls+=1;if(!el._strictFocus)doc.activeElement=el},blur(){if(doc.activeElement===el)doc.activeElement=doc.body},
   };
-  doc.documentElement = mk('html', { 'data-ag-cs-lang': lang });
-  doc.head = mk('head', null, doc.documentElement);
-  doc.body = doc.activeElement = mk('body', null, doc.documentElement);
-  const cv = mk('div', { 'data-testid': 'conversation-view', ...(cid ? { 'data-cascade-id': cid } : {}) }, doc.body);
-  const vp = mk('div', { 'data-testid': 'autoscroll-viewport' }, cv);
-  const box = mk('div', { 'data-testid': 'agent-input-box' }, cv);
-  const ed = mk(lexical ? 'div' : 'textarea', lexical ? { 'data-lexical-editor': 'true', contenteditable: 'true' } : { 'data-testid': 'composer-editor-input' }, box);
-  ed._strictFocus = strictFocus;
-  const sBtn = sendBtn ? mk('button', { 'data-testid': 'input-send-button' }, box) : null;
-  if (sBtn && consumeSend) sBtn.addEventListener('click', () => { ed.textContent = ''; ed.value = ''; });
-
-  let ctxCard = null;
-  if (pulse) {
-    const host = mk('div', { id: 'ag-prism-pulse-bar' }, doc.body), sr = makeEl('shadow-root');
-    sr.host = host; sr.getElementById = (id) => sr.querySelector(`#${id}`);
-    ctxCard = mk('div', { id: 'context-card' }, sr); mk('div', { id: 'context-note' }, ctxCard); host.shadowRoot = sr;
-  }
-
-  const ssMap = new Map(), lsMap = new Map(), clip = [];
-  const store = (m) => ({ getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
-  const Ev = class { constructor(t, i = {}) { Object.assign(this, i, { type: t }); } };
-  const nav = (_s, _t, u) => { if (u) { win.location.pathname = String(u).split('?')[0]; win.location.href = `https://127.0.0.1${u}`; } };
-  const win = {
-    document: doc, location: { protocol: 'https:', pathname: `/c/${cid || ''}`, href: `https://127.0.0.1/c/${cid || ''}?project=p1`, search: '?project=p1', hash: '' },
-    history: { pushState: nav, replaceState: nav }, navigator: { language: lang, clipboard: { writeText: async (t) => { clip.push(String(t)); return true; } } },
-    sessionStorage: store(ssMap), localStorage: store(lsMap), Event: Ev, KeyboardEvent: Ev, ClipboardEvent: Ev, InputEvent: Ev,
-    DataTransfer: class { constructor() { this.m = {}; } setData(k, v) { this.m[k] = String(v); } getData(k) { return this.m[k] || ''; } },
-    __agPrismDomBus: { subscribe: () => () => {} }, addEventListener() {}, removeEventListener() {},
-  };
-  win.top = win.self = win;
-  const loaded = loadCg(win, doc);
-  const mkCtrl = (opts = {}) => loaded.client.createContextGuardController({ win, doc, autoPoll: false, lang, ...opts });
-  const lexCtrl = (opts = {}) => mkCtrl({ slashPollMs: 5, slashSubmitDelayMs: 0, ...opts });
-  const addSlash = (label = 'compact') => {
-    const lb = mk('div', { role: 'listbox' }, doc.body), opt = mk('div', { id: 'typeahead-item-0', role: 'option' }, lb);
-    mk('span', { 'data-testid': 'menu-option-label' }, opt, label); return opt;
-  };
-  const q = (s, r = doc) => r.querySelector(s), qa = (s, r = doc) => r.querySelectorAll(s);
-  const pill = (s) => q(s ? `${PILL_SEL}[data-state="${s}"]` : PILL_SEL);
-  const go = (id) => { cv.setAttribute('data-cascade-id', id); win.history.pushState({}, '', `/c/${id}`); };
-  const tid = (tag, id, p = cv, ex) => mk(tag, { 'data-testid': id, ...ex }, p);
-  const addMsg = (id, text) => mk('div', { 'data-testid': id }, cv, text);
-  const act = (r, a) => q(`[data-ag-pcg-act="${a}"]`, r), txt = () => loaded.shield.readEditorText(ed);
-  const wr = (t = '/compact') => loaded.shield.writeComposerSafe({ doc, win, readDraft: txt, findComposer: () => ed }, t);
-  const ev = (tg, type, ex) => (tg === doc ? doc : tg).dispatchEvent({ type, target: tg, bubbles: true, ...ex });
-  return { ...loaded, win, doc, cv, vp, box, ed, ctxCard, makeEl, mk, tid, sBtn, addSlash, mkCtrl, lexCtrl, lsMap, ssMap, clip, q, qa, pill, go, addMsg, act, txt, wr, ev };
+  return el;
+ }
+ const mk=(tag,attrs,parent,text)=>{const e=makeEl(tag);for(const[k,v]of Object.entries(attrs||{}))e.setAttribute(k,v);if(text!==undefined)e.textContent=text;parent?.appendChild(e);return e};
+ doc.documentElement=mk('html',{'data-ag-cs-lang':lang});doc.head=mk('head',null,doc.documentElement);doc.body=doc.activeElement=mk('body',null,doc.documentElement);
+ const cv=mk('div',{'data-testid':'conversation-view',...(cid?{'data-cascade-id':cid}:{})},doc.body),vp=mk('div',{'data-testid':'autoscroll-viewport'},cv),box=mk('div',{'data-testid':'agent-input-box'},cv);
+ const ed=mk(lexical?'div':'textarea',lexical?{'data-lexical-editor':'true',contenteditable:'true'}:{'data-testid':'composer-editor-input'},box);ed._strictFocus=strictFocus;
+ const sBtn=sendBtn?mk('button',{'data-testid':'input-send-button'},box):null;if(sBtn&&consumeSend)sBtn.addEventListener('click',()=>{ed.textContent='';ed.value=''});
+ let ctxCard=null;if(pulse){const host=mk('div',{id:'ag-prism-pulse-bar'},doc.body),sr=makeEl('shadow-root');sr.host=host;sr.getElementById=(id)=>sr.querySelector(`#${id}`);ctxCard=mk('div',{id:'context-card'},sr);mk('div',{id:'context-note'},ctxCard);host.shadowRoot=sr}
+ const ssMap=new Map(),lsMap=new Map(),clip=[],store=(m)=>({getItem:(k)=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:(k)=>m.delete(k)});
+ const Ev=class{constructor(t,i={}){Object.assign(this,i,{type:t})}},nav=(_s,_t,u)=>{if(u){win.location.pathname=String(u).split('?')[0];win.location.href=`https://127.0.0.1${u}`}};
+ const win={document:doc,location:{protocol:'https:',pathname:`/c/${cid||''}`,href:`https://127.0.0.1/c/${cid||''}?project=p1`,search:'?project=p1',hash:''},history:{pushState:nav,replaceState:nav},navigator:{language:lang,clipboard:{writeText:async(t)=>{clip.push(String(t));return true}}},sessionStorage:store(ssMap),localStorage:store(lsMap),Event:Ev,KeyboardEvent:Ev,ClipboardEvent:Ev,InputEvent:Ev,DataTransfer:class{constructor(){this.m={}}setData(k,v){this.m[k]=String(v)}getData(k){return this.m[k]||''}},__agPrismDomBus:{subscribe:()=>()=>{}},addEventListener(){},removeEventListener(){}};
+ win.top=win.self=win;const loaded=loadCg(win,doc),mkCtrl=(opts={})=>loaded.client.createContextGuardController({win,doc,autoPoll:false,lang,...opts}),lexCtrl=(opts={})=>mkCtrl({slashPollMs:5,slashSubmitDelayMs:0,...opts});
+ const addSlash=(label='compact')=>{const lb=mk('div',{role:'listbox'},doc.body),opt=mk('div',{id:'typeahead-item-0',role:'option'},lb);mk('span',{'data-testid':'menu-option-label'},opt,label);return opt};
+ const q=(s,r=doc)=>r.querySelector(s),qa=(s,r=doc)=>r.querySelectorAll(s),pill=(s)=>q(s?`${PILL_SEL}[data-state="${s}"]`:PILL_SEL),go=(id)=>{cv.setAttribute('data-cascade-id',id);win.history.pushState({},'',`/c/${id}`)};
+ const tid=(tag,id,p=cv,ex)=>mk(tag,{'data-testid':id,...ex},p),addMsg=(id,text)=>mk('div',{'data-testid':id},cv,text),act=(r,a)=>q(`[data-ag-pcg-act="${a}"]`,r),txt=()=>loaded.shield.readEditorText(ed);
+ const wr=(t='/compact')=>loaded.shield.writeComposerSafe({doc,win,readDraft:txt,findComposer:()=>ed},t),ev=(tg,type,ex)=>(tg===doc?doc:tg).dispatchEvent({type,target:tg,bubbles:true,...ex});
+ return{...loaded,win,doc,cv,vp,box,ed,ctxCard,makeEl,mk,tid,sBtn,addSlash,mkCtrl,lexCtrl,lsMap,ssMap,clip,q,qa,pill,go,addMsg,act,txt,wr,ev};
 }
 
 test('Scenario 1: 3 trigger modes, localStorage persistence, schema priority & storage fault resilience', async (t) => {
@@ -390,18 +319,23 @@ test('Scenario 7: Pulse #context-card dual-row fusion & detached pill gear contr
   });
 });
 
-test('Scenario 8: 9-locale completeness (incl. ko idx 4), COPY key audit, getStatus() & reduced motion', async (t) => {
-  const { i18n, doc, mkCtrl } = createEnv({ lang: 'ko' });
-
-  await t.test('8.1 all COPY rows valid across 9 locales, zero Han in [2,4,5,6,7,8], all source keys covered', () => {
+test('Scenario 8: 11-locale completeness, pure i18n assets, copy audit, getStatus() & reduced motion', async (t) => {
+  const { i18n, ui, doc, mkCtrl } = createEnv({ lang: 'ko' });
+  await t.test('8.1 41 COPY keys x 11 locales, zero Han in non-CJK, no /compact, pure ASSETS & data-agi18n-ignore', () => {
+    const keys = Object.keys(i18n.COPY); eq(keys.length, 41);
     for (const [k, vals] of Object.entries(i18n.COPY)) {
-      eq(vals.length, 9, `COPY.${k} missing locales`);
-      for (let i = 0; i < 9; i++) ok(typeof vals[i] === 'string' && vals[i].length > 0, `empty COPY.${k}[${i}]`);
-      for (const idx of [2, 4, 5, 6, 7, 8]) eq(/[\u4e00-\u9fff]/.test(vals[idx]), false, `Han in COPY.${k}[${idx}]`);
+      eq(vals.length, 11, `COPY.${k} missing locales`);
+      for (let i = 0; i < 11; i++) ok(typeof vals[i] === 'string' && vals[i].length > 0, `empty COPY.${k}[${i}]`);
+      for (const idx of [2, 4, 5, 6, 7, 8, 9, 10]) eq(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(vals[idx]), false, `Han in COPY.${k}[${idx}]`);
+      if (k === 'compactingMsg' || k === 'titleTip') for (const v of vals) eq(v.includes('/compact'), false, `/compact in ${k}`);
     }
-    for (const src of [I18N_SRC, SHIELD_SRC, CLIENT_SRC]) for (const m of src.matchAll(/(?:tCopy|getCopyText)\('([^']+)'/g)) ok(Object.hasOwn(i18n.COPY, m[1]), m[1]);
+    eq(i18n.resolveLocaleIdx('vi-VN'), 9); eq(i18n.resolveLocaleIdx('pt-BR'), 10); eq(i18n.resolveLocaleIdx('pt'), 10);
+    eq(i18n.ASSETS.CARD_CSS, undefined); eq(i18n.ASSETS.BANNER_CSS, undefined);
+    eq(Object.values(i18n.ASSETS).some((v) => typeof v === 'function'), false);
+    const probe = doc.createElement('div'); ui.markNoTranslate(probe); eq(ga(probe, 'data-agi18n-ignore'), 'true');
+    for (const src of [I18N_SRC, UI_SRC, SHIELD_SRC, CLIENT_SRC]) for (const m of src.matchAll(/(?:tCopy|getCopyText)\('([^']+)'/g)) ok(Object.hasOwn(i18n.COPY, m[1]), m[1]);
     assertFileHygiene(CG_FILES.map((f) => path.join(ROOT, f)));
-    assertCssHygiene(i18n.ASSETS.CARD_CSS, 'Ch24 CARD_CSS'); assertCssHygiene(i18n.ASSETS.BANNER_CSS, 'Ch24 BANNER_CSS');
+    assertCssHygiene(ui.CARD_CSS, 'Ch24 CARD_CSS'); assertCssHygiene(ui.BANNER_CSS, 'Ch24 BANNER_CSS');
   });
 
   await t.test('8.2 performanceMode=performance or motionLevel=off applies [data-cg-reduced="1"]', () => {
@@ -514,7 +448,7 @@ test('Scenario 10: P1 regressions', async (t) => {
     t.mock.timers.tick(3500); eq(st(c), 'result'); t.mock.timers.tick(1800); eq(st(c), ''); c.destroy();
   }));
 
-  await t.test('10.5 P1-6 non-empty conversation B rejects pendingCleanRestart & deletes key', async () => {
+  await t.test('10.5 P1-6 reject non-empty B', async () => {
     const env = createEnv({ cid: CID_1 });
     env.addMsg('user-message-bubble', 'Task A'); env.addMsg('planner-response-text', 'Decided A.');
     let navPayload = null;
@@ -524,21 +458,18 @@ test('Scenario 10: P1 regressions', async (t) => {
     eq(env.ed.value, ''); eq(env.ssMap.has(PENDING_KEY), false); c.destroy();
   });
 
-  await t.test('10.6 P1-7 redacts PKCS#8 PEM, JSON api_key, postgres URI & edited drawer exits', async () => {
+  await t.test('10.6 P1-7 redacts PEM/JSON/URI', async () => {
     const env = createEnv(), pem = '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw\n-----END PRIVATE KEY-----';
     const red = env.shield.redactText(`${pem} {"api_key": "secret_json_value_999"} postgres://dbuser:dbpass@db.example.com:5432/app`);
     noHas(red, 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw', 'secret_json_value_999', 'dbuser', 'dbpass');
     has(red, '[REDACTED_KEY]', '[REDACTED]', 'postgres://[REDACTED]@db.example.com:5432/app');
-
     let navPayload = null; const c = env.mkCtrl({ onNavigateNewConversation: (p) => { navPayload = p; } });
     c.openBriefDrawer();
-    const drw = env.q(DRW_SEL), ta = env.q('[data-testid="ag-prism-cg-brief-text"]', drw);
-    const edit = (v) => { ta.value = v; env.ev(ta, 'input'); };
+    const drw = env.q(DRW_SEL), ta = env.q('[data-testid="ag-prism-cg-brief-text"]', drw), edit = (v) => { ta.value = v; env.ev(ta, 'input'); };
     edit('Manual sk-1234567890abcdef123456 and postgres://u1:p1@db.local/prod');
     env.act(drw, 'drawer-copy').click(); await flush();
     noHas(env.clip[0], 'sk-1234567890abcdef123456', 'u1:p1@');
     has(env.clip[0], '[REDACTED_TOKEN]', 'postgres://[REDACTED]@db.local/prod');
-
     edit('Apply "api_key": "secret_edit_value_777" and postgres://u2:p2@host.io/app');
     env.act(drw, 'drawer-go').click();
     const saved = JSON.parse(env.ssMap.get(PENDING_KEY) || '{}');
@@ -546,7 +477,7 @@ test('Scenario 10: P1 regressions', async (t) => {
     c.destroy();
   });
 
-  await t.test('10.7 P1-8 3x drawer toggle avoids style bloat & destroy leaves 0 styles/owned nodes', () => {
+  await t.test('10.7 P1-8 zero style leak', () => {
     const env = createEnv({ pulse: true }), c = env.mkCtrl();
     for (let i = 0; i < 3; i++) {
       eq(c.openBriefDrawer().ok, true);
@@ -559,4 +490,26 @@ test('Scenario 10: P1 regressions', async (t) => {
     eq(env.qa('[data-ag-prism-cg-owned="1"]').length, 0);
     eq(env.qa('style', env.doc.getElementById('ag-prism-pulse-bar').shadowRoot).length, 0);
   });
+});
+
+test('Scenario 11: TOP_CARDS/.ag-cs-dual-stage anchor & B10-3/isScrollTopBtn shield',()=>{
+ const e=createEnv(),setR=(el,l,t,r,b)=>{el.getBoundingClientRect=()=>({left:l,top:t,right:r,bottom:b,width:r-l,height:b-t})};setR(e.box,120,560,680,630);
+ for(const[tag,at,l,t,r,b,exp]of[['div',{'data-testid':'inline-permission-card'},140,490,620,552,490],['div',{'data-testid':'input-box-notification-card'},120,470,660,540,470],['div',{class:'ag-cs-dual-stage'},150,450,500,530,450],['div',{'data-testid':'computer-confirmation-card'},720,460,900,540,560],['div',{'data-testid':'computer-permissions-card'},140,260,600,320,560]]){const n=e.mk(tag,at,e.cv);setR(n,l,t,r,b);eq(e.ui.measureAnchor(e.doc,()=>e.cv,e.shield.isNodeVisible,e.shield.inSidePanel).top,exp);n.remove()}
+ const sp=e.mk('div',{'data-testid':'side-question-panel'},e.cv);setR(e.mk('div',{'data-testid':'inline-permission-card'},sp),120,440,600,520);eq(e.ui.measureAnchor(e.doc,()=>e.cv,e.shield.isNodeVisible,e.shield.inSidePanel).top,560);sp.remove();
+ let active=null,rawTop=300;Object.defineProperty(e.vp,'scrollTop',{configurable:true,get:()=>rawTop,set:(v)=>{rawTop=Math.max(0,v)}});
+ const sh=e.shield.engageScrollShield({win:e.win,doc:e.doc,nowFn:()=>5000,shieldMs:2000,maxMs:5000,getStartCid:()=>CID_1,detectCascadeId:()=>CID_1,isStreaming:()=>false,isDestroyed:()=>false,onUserScrollAt:()=>{},getActiveShield:()=>active,setActiveShield:(h)=>{active=h},findConvView:()=>e.cv});
+ e.ev(e.mk('button',{class:'agy-scroll-bottom top-4','aria-label':'Scroll to top'},e.cv),'pointerdown',{button:0});eq(sh.active,true);
+ e.ev(e.vp,'pointerdown',{button:1});e.win.__agPrismMiddleScrollActive=true;e.vp.scrollTop=520;e.ev(e.vp,'scroll');eq(e.vp.scrollTop,520);e.win.__agPrismMiddleScrollActive=false;
+ e.ev(e.mk('button',{class:'agy-scroll-bottom bottom-4','aria-label':'Scroll to bottom'},e.cv),'pointerdown',{button:0});eq(sh.active,false);
+});
+test('Scenario 12: persistMode sync, off no-pill & resize re-anchor',async()=>{
+ const e=createEnv(),sets=[],liveCfg={contextGuardMode:'auto'},rz=[];let rafs=0;
+ e.win.__agPrismSetting=(s)=>sets.push(JSON.parse(s));e.win.__agPrism={getState:()=>({cfg:liveCfg})};
+ e.win.addEventListener=(t,fn)=>{if(t==='resize')rz.push(fn)};e.win.removeEventListener=(t,fn)=>{if(t==='resize'){const i=rz.indexOf(fn);if(i>=0)rz.splice(i,1)}};
+ e.win.requestAnimationFrame=(fn)=>{rafs+=1;Promise.resolve().then(fn);return rafs};e.win.cancelAnimationFrame=()=>{};
+ const c=e.mkCtrl({compactThreshold:'off',getContextSnapshot:snapFn(0.88)});
+ c.setMode('confirm');eq(liveCfg.contextGuardMode,'confirm');eq(sets.some((x)=>x.key==='contextGuardMode'&&x.value==='confirm'),true);
+ await run(c);eq(st(c),'');eq(e.q(PILL_SEL),null);
+ c.sync({compactThreshold:'80'});await run(c);await flush();eq(st(c),'confirm');const b0=rafs;rz.forEach((f)=>f());await flush();ok(rafs>b0);
+ c.destroy();eq(rz.length,0);
 });

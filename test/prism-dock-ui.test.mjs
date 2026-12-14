@@ -264,7 +264,7 @@ test('4. dock-ui-kit.js zero innerHTML, no .dot-core, resetButton visibility, an
   assert.equal(seg.classList.contains('is-stacked'), true, 'segmentRow must apply .is-stacked by default');
 });
 
-test('5. All 15 segmented rows across workspace(7), wallpaper-optics(3), ai(3), system(2) render with .is-stacked & appearance themeMode syncs', () => {
+test('5. All 17 segmented rows across workspace(8), wallpaper-optics(3), ai(4), system(2) render with .is-stacked & appearance themeMode syncs', () => {
   const toggleCalls = [];
   const { doc, sandbox } = loadDockScripts([
     'dock-i18n-cjk.js',
@@ -325,11 +325,11 @@ test('5. All 15 segmented rows across workspace(7), wallpaper-optics(3), ai(3), 
     };
   };
 
-  // 1) Workspace: 7 segmented rows
+  // 1) Workspace: 8 segmented rows
   const wsHost = doc.createElement('div');
   sandbox.__agPrismDockModules.workspace.render(wsHost, makeCtx());
   const wsSegs = wsHost.querySelectorAll('.prism-seg');
-  assert.equal(wsSegs.length, 7, 'workspace tab must render 7 segmented controls');
+  assert.equal(wsSegs.length, 8, 'workspace tab must render 8 segmented controls');
   for (const seg of wsSegs) {
     const row = seg.closest('.prism-row');
     assert.ok(row && row.classList.contains('is-stacked'), 'every workspace segmented row must carry .is-stacked');
@@ -372,7 +372,7 @@ test('5. All 15 segmented rows across workspace(7), wallpaper-optics(3), ai(3), 
     assert.ok(row && row.classList.contains('is-stacked'), 'every system segmented row must carry .is-stacked');
   }
 
-  assert.equal(wsSegs.length + wpSegs.length + aiSegs.length + sysSegs.length, 16, 'total stacked segmented rows must equal 16');
+  assert.equal(wsSegs.length + wpSegs.length + aiSegs.length + sysSegs.length, 17, 'total stacked segmented rows must equal 17');
 
   // 5) Appearance: themeOverride clicks & reset prefer __agPrismToggleTheme and preserve 'auto'
   const appHost = doc.createElement('div');
@@ -3914,6 +3914,10 @@ test('30. Wave A+B Track B wiring: 13 store defaults, Appearance fonts/customCss
   ctSel.value = '85';
   ctSel.dispatchEvent({ type: 'change' });
   assert.equal(state.config.compactThreshold, '85');
+  const cmRow = wsHost.querySelector('[data-prism-key="contextGuardMode"]');
+  assert.ok(cmRow, 'contextGuardMode segmented control must render under contextGuard subparams');
+  cmRow.querySelector('[data-value="confirm"]').click();
+  assert.equal(state.config.contextGuardMode, 'confirm');
   assert.ok(wsHost.querySelector('[data-testid="prism-ws-contextGuard-hint"]'));
 
   const vtSw = wsHost.querySelector('[data-prism-key="sidePanelVerticalTabs"]').querySelector('[role="switch"]');
@@ -5209,7 +5213,7 @@ test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle 
   assert.ok(banner.textContent.includes('agy-claude-style') && banner.textContent.includes('chuanban'));
 });
 
-test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, and Workspace context-guard shows Beta badge', async () => {
+test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, and Workspace context-guard no longer shows Beta badge', async () => {
   const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
   const { doc, sandbox: win } = loadDockScripts([
     'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
@@ -5278,17 +5282,17 @@ test('Beta badges: mascot keeps primary System card + mascot tab header & first 
     const groupBeta = firstMascotGroup?.querySelector('.group-head')?.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
     assert.ok(groupBeta && groupBeta.classList.contains('is-warn'), 'mascot first group head must carry micro-badge.is-warn Beta badge');
 
-    // 3) Workspace tab: mascot header Beta hides, and context-guard card title displays micro-badge.is-warn Beta badge
+    // 3) Workspace tab: mascot header Beta hides, and context-guard card title no longer displays Beta badge
     dock.switchTab('workspace', 'telemetry');
     assert.equal(topBeta.hidden, true, 'mascot tab top Beta badge must hide on non-mascot tabs');
     assert.equal(topBeta.hasAttribute('hidden'), true);
 
     const cgCard = mainEl.querySelector('[data-dock-section="context-guard"]');
     assert.ok(cgCard, 'Workspace telemetry subtab must render context-guard card');
-    const cgTitleRow = cgCard.querySelector('.module-name-row');
-    assert.ok(cgTitleRow?.querySelector('.prism-card-title'), 'context-guard Beta badge must sit beside .prism-card-title');
-    const cgBeta = cgTitleRow.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
-    assert.ok(cgBeta && cgBeta.classList.contains('is-warn'), 'context-guard card title must carry micro-badge.is-warn Beta badge');
+    assert.ok(cgCard.querySelector('.prism-card-title'), 'context-guard card must still render .prism-card-title');
+    assert.equal(cgCard.querySelector('.module-name-row'), null, 'context-guard card header must not wrap title in Beta .module-name-row');
+    const cgBeta = cgCard.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.equal(cgBeta, undefined, 'context-guard card title must no longer carry a Beta badge');
   } finally {
     dock.destroy();
   }

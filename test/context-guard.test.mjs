@@ -10,6 +10,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 
 const builders = require('../src/channels/builders-ch23-ch24.cjs');
 const cgI18n = require('../vendor/context-guard/context-guard-i18n.js');
+const cgUi = require('../vendor/context-guard/context-guard-ui.js');
 const cgShield = require('../vendor/context-guard/context-guard-shield.js');
 const cgClient = require('../vendor/context-guard/context-guard-client.js');
 
@@ -261,6 +262,7 @@ test('Ch24 builder defaults off to 0B, mounts as Ch24 with compactThreshold, and
   assert.equal(ctx.__agPrismContextGuard, undefined);
   assert.equal(ctx.__agPrismContextGuardShield, undefined);
   assert.equal(ctx.__agPrismContextGuardFactory, undefined);
+  assert.equal(ctx.__agPrismContextGuardUi, undefined);
   assert.equal(ctx.__agPrismContextGuardI18n, undefined);
   assert.equal(ctxCard.querySelector('[data-testid="ag-prism-context-guard-sec"]'), null);
   assert.equal(win.domBusCount, 0);
@@ -502,8 +504,11 @@ test('Ch24 11 locales complete, non-CJK zero Han chars, yue mapped cleanly, file
     }
   }
 
+  assert.equal(cgShield.CARD_CSS, cgUi.CARD_CSS);
+  assert.equal(cgShield.BANNER_CSS, cgUi.BANNER_CSS);
   for (const rel of [
     'vendor/context-guard/context-guard-i18n.js',
+    'vendor/context-guard/context-guard-ui.js',
     'vendor/context-guard/context-guard-shield.js',
     'vendor/context-guard/context-guard-client.js',
   ]) {

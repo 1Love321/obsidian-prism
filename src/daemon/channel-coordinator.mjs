@@ -170,7 +170,7 @@ export function computeSpecCfgSig(spec, cfg, exprHash = '') {
       return typeof spec.cfgSig === 'function' ? spec.cfgSig(cfg) : `${cfg?.hostLocalization || 'auto'}:${cfg?.language || cfg?.lang || 'auto'}`;
     }
     if (spec.id === 'contextGuard') {
-      return `${exprHash}:${cfg?.compactThreshold || '80'}`;
+      return `${exprHash}:${cfg?.compactThreshold || '80'}:${cfg?.contextGuardMode || 'auto'}`;
     }
     if (spec.id === 'hostPerf') {
       const base = typeof spec.cfgSig === 'function' ? spec.cfgSig(cfg) : 'on';
