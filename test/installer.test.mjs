@@ -3322,7 +3322,7 @@ test(
       );
       const archOut = path.join(workDir, 'arch-out.json');
       await runExe(watcherExe, ['--once-archive', '--dir', workDir, '--archive-dir', archDir, '--plugin-dir', pluginDir, '--out', archOut], 15000);
-      await waitFor(() => (fs.existsSync(archMarker) ? true : null), 8000, 100);
+      await waitFor(() => (fs.existsSync(archMarker) && fs.existsSync(archOut) ? true : null), 8000, 100);
       assert.ok(fs.readFileSync(archMarker, 'utf8').startsWith('--run-task='));
       assert.equal(fs.existsSync(path.join(archDir, '.archive-task-pending.json')), false);
       assert.equal(fs.existsSync(path.join(workDir, '.watch.pid')), false);
@@ -3419,7 +3419,7 @@ test(
       assert.equal(JSON.parse(fs.readFileSync(goodOut, 'utf8')).ok, true);
     } finally {
       if (cdpSrv) await new Promise((r) => cdpSrv.close(r)).catch(() => {});
-      fs.rmSync(workDir, { recursive: true, force: true });
+      try { fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 }); } catch {}
     }
   }
 );
