@@ -1081,7 +1081,16 @@ test('periodic-keyboard-3d manifest embeds GPL-3.0 + RMvdesi/prism-periodic-cons
     releaseYml.indexOf('Build unsigned obsidian-prism-wgc-bridge.exe')
   );
   assert.equal(/if:\s*\$\{\{\s*vars\.SIGNPATH_ENABLED\s*==\s*'true'\s*\}\}/.test(preflightBlock), false, 'SignPath Preflight must not be gated off when SIGNPATH_ENABLED is unset');
-  assert.ok(preflightBlock.includes("$enabled -ne 'true'") && preflightBlock.includes('if ($isStable)'), 'SignPath Preflight must enforce SIGNPATH_ENABLED == true on stable tags');
+  assert.ok(
+    preflightBlock.includes("$enabled -ne 'true'") &&
+      preflightBlock.includes("$enabled -eq 'false'") &&
+      preflightBlock.includes('if ($isStable)') &&
+      preflightBlock.includes("eq 'test-signing'"),
+    'SignPath Preflight must fail closed on unset/invalid SIGNPATH_ENABLED or test-signing while permitting explicit SIGNPATH_ENABLED=false'
+  );
+  const wgcTrustIdx = releaseYml.indexOf('id: wgc-trust');
+  const wgcTrustBlock = releaseYml.slice(wgcTrustIdx - 80, wgcTrustIdx + 120);
+  assert.equal(/if:\s*\$\{\{\s*vars\.SIGNPATH_ENABLED\s*==\s*'true'\s*\}\}/.test(wgcTrustBlock), false, 'wgc-trust registration must run for both signed and explicit-unsigned release builds');
 });
 
 test('PERIODIC_3D_TRUSTED_FILES supports multi-version SHA-256 whitelist and rejects tampered digests', () => {
@@ -1102,4 +1111,42 @@ test('PERIODIC_3D_TRUSTED_FILES supports multi-version SHA-256 whitelist and rej
   assert.equal(isTrustedFileDigest({ 'single.js': V110_HASH }, 'single.js', V110_HASH), true);
   assert.equal(isTrustedFileDigest({ 'single.js': V110_HASH }, 'single.js', TAMPERED_HASH), false);
   assert.equal(isTrustedFileDigest(PERIODIC_3D_TRUSTED_FILES, 'unknown.js', V110_HASH), false);
+});
+
+test('WGC_TRUSTED_EXE_SHA256 includes v1.0.9 & v1.1.0-beta.1 hashes and Ed25519-signed engine ZIP imports offline cleanly', () => {
+  const roots = require(path.join(ROOT_DIR, 'src', 'config', 'dlc-trust-roots.cjs'));
+  assert.ok(roots.WGC_TRUSTED_EXE_SHA256.includes('ba0478d57f006d7b952922b9a8028631559fe77f0d2964351c320a611484f4f1'));
+  assert.ok(roots.WGC_TRUSTED_EXE_SHA256.includes('c8a521524ca133e594a8a18229afb2fb0ad3b86ad54fc16ecace802b9bc5ab65'));
+  assert.deepEqual([...roots.DLC_OFFICIAL_ED25519_PUBKEYS], ['x2uDORYuzN7hb7bS//VtS+WtpKSlcTgEPGPeaOZAojE=']);
+
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spki = publicKey.export({ format: 'der', type: 'spki' });
+  const pubB64 = spki.subarray(spki.length - 32).toString('base64');
+  const privPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
+
+  const root = makeTempDir('prism-dlc-ed25519-svc-');
+  try {
+    const exePath = path.join(root, 'obsidian-prism-wgc-bridge.exe');
+    const exeBytes = Buffer.from('MZ-SERVICE-ED25519-OFFLINE-TEST');
+    fs.writeFileSync(exePath, exeBytes);
+
+    const built = buildWallpaperSceneEngineZip({
+      exePath,
+      rootDir: ROOT_DIR,
+      outDir: path.join(root, 'out'),
+      ed25519PrivateKey: privPem,
+      ed25519PublicKeys: [pubB64],
+    });
+    assert.equal(built.ok, true);
+
+    const dlcDir = path.join(root, 'dlc');
+    const svc = createDlcManagerService({ dlcDir, platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] });
+    const imp = svc.importOfflineZip(built.zipPath);
+    assert.equal(imp.ok, true, imp.error);
+    const verified = svc.verifyDlcPackage('wallpaper-scene-engine');
+    assert.equal(verified.ok, true, verified.error);
+    assert.equal(verified.manifest.integrity.sigAlg, 'ed25519');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -145,9 +145,13 @@
     const presetBar = mk(ctx, 'div', 'dock-btn-row', null, { 'data-testid': 'prism-star-tavern-presets' });
     wrap.appendChild(frame); wrap.appendChild(modeNote); wrap.appendChild(slotGrid); wrap.appendChild(presetBar);
 
-    let disposed = false, rafId = 0, lastDrawAt = 0, lastStepAt = 0, hoveredSlot = -1;
+    let disposed = false, rafId = 0, wakeRafId = 0, lastDrawAt = 0, lastStepAt = 0, hoveredSlot = -1;
     let ptrNormX = 0, ptrNormY = 0, ptrInside = false, webglStage = null, webglBlocked = false;
-    let cRect = null, cRectAt = 0, detachObs = null, modalHandle = null;
+    let cRect = null, cRectAt = 0, detachObs = null, blurObs = null, modalHandle = null, pendingWakeDraw = false;
+    const isBlurAttr = () => doc?.documentElement?.getAttribute?.('data-ag-cs-win-blur') === '1';
+    let winBlurred = false;
+    const isDormant = () => Boolean(disposed || winBlurred || doc?.hidden || isBlurAttr());
+    const cancelWakeDraw = () => { if (wakeRafId) { canAF(wakeRafId); wakeRafId = 0; } };
     const countOf = (r, key) => (key === 'm' ? (r.minis ? 1 : 0) : (r[key] > 0 ? 1 : 0));
     const readCur = () => parseRosterSpec(getCfg(ctx).mascot);
     const cur0 = readCur();
@@ -257,11 +261,26 @@
       if (!disposed) drawFrame(nowMs(), true);
     };
 
+    const scheduleWakeDraw = () => {
+      if (isDormant()) { if (!disposed) pendingWakeDraw = true; return; }
+      if (wakeRafId) return;
+      wakeRafId = reqAF(() => {
+        wakeRafId = 0;
+        if (isDormant()) { if (!disposed) pendingWakeDraw = true; return; }
+        pendingWakeDraw = false;
+        drawFrame(nowMs(), true);
+      });
+    };
+
     const ensureGl = () => {
       if (webglStage || webglBlocked || disposed) return webglStage;
       const eng = resolveStageEngine(ctx); if (!eng) return null;
       try {
-        const inst = eng.createStage({ canvas, doc, onContextLost: fallbackTo2d, onAtlasReady: () => { if (!disposed && !doc?.hidden) drawFrame(nowMs(), true); } });
+        const inst = eng.createStage({
+          canvas, doc, onContextLost: fallbackTo2d,
+          onAtlasReady: () => { if (!disposed) scheduleWakeDraw(); },
+          onWake: (needsDraw) => { if (!disposed && (needsDraw || pendingWakeDraw)) scheduleWakeDraw(); },
+        });
         if (inst) { webglStage = inst; webglStage.setPointer?.(ptrNormX, ptrNormY, ptrInside); modeNote.hidden = true; return webglStage; }
       } catch {}
       webglBlocked = true; modeNote.textContent = tr('masTavern2dNote'); modeNote.hidden = false;
@@ -269,7 +288,8 @@
     };
 
     const drawFrame = (now, force = false) => {
-      if (disposed || doc?.hidden || wrap.isConnected === false) { if (wrap.isConnected === false) dispose(false); return; }
+      if (disposed || wrap.isConnected === false) { if (wrap.isConnected === false) dispose(false); return; }
+      if (isDormant()) { pendingWakeDraw = true; return; }
       if (!force && now - lastDrawAt < FRAME_GAP_MS) return;
       const dt = lastStepAt ? Math.min(80, Math.max(8, now - lastStepAt)) : 33;
       lastStepAt = now; lastDrawAt = now;
@@ -298,23 +318,36 @@
     const stepLoop = (ts) => {
       rafId = 0;
       if (disposed || wrap.isConnected === false) { dispose(false); return; }
-      if (doc?.hidden) return;
+      if (isDormant()) { pendingWakeDraw = true; return; }
       drawFrame(ts || nowMs(), false);
-      if (!disposed && !doc?.hidden && !isReduced()) rafId = reqAF(stepLoop);
+      if (!isDormant() && !isReduced()) rafId = reqAF(stepLoop);
     };
-    const onVisChange = () => {
+    const syncWakeState = (nextBlurred) => {
       if (disposed) return;
-      if (doc?.hidden) { if (rafId) { canAF(rafId); rafId = 0; } }
-      else { drawFrame(nowMs(), true); if (!rafId && !isReduced()) rafId = reqAF(stepLoop); }
+      if (typeof nextBlurred === 'boolean') winBlurred = nextBlurred;
+      if (isDormant()) {
+        cancelWakeDraw();
+        if (rafId) { canAF(rafId); rafId = 0; }
+        return;
+      }
+      if (pendingWakeDraw || webglStage?.getStats?.()?.needsWakeRender) scheduleWakeDraw();
+      if (!rafId && !isReduced()) rafId = reqAF(stepLoop);
     };
+    const onWinBlur = () => syncWakeState(true);
+    const onWinFocus = () => syncWakeState(false);
+    const onVisChange = () => syncWakeState(Boolean(doc?.hidden));
 
     const dispose = (closeModalToo = false) => {
       if (disposed) return;
       disposed = true;
+      cancelWakeDraw();
       if (rafId) { canAF(rafId); rafId = 0; }
       win?.removeEventListener?.('resize', clrRect);
+      win?.removeEventListener?.('blur', onWinBlur);
+      win?.removeEventListener?.('focus', onWinFocus);
       doc?.removeEventListener?.('visibilitychange', onVisChange);
       if (detachObs) { try { detachObs.disconnect(); } catch {} detachObs = null; }
+      if (blurObs) { try { blurObs.disconnect(); } catch {} blurObs = null; }
       unbindCv(canvas);
       if (webglStage) { try { webglStage.dispose(); } catch {} webglStage = null; }
       canvas.width = 0; canvas.height = 0;
@@ -337,10 +370,14 @@
     }
 
     win?.addEventListener?.('resize', clrRect, { passive: true });
+    win?.addEventListener?.('blur', onWinBlur, { passive: true });
+    win?.addEventListener?.('focus', onWinFocus, { passive: true });
     doc?.addEventListener?.('visibilitychange', onVisChange);
     const MO = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
     if (MO && wrap.parentNode) { try { detachObs = new MO(() => { if (!disposed && wrap.isConnected === false) dispose(false); }); detachObs.observe(wrap.parentNode, { childList: true }); } catch {} }
-    if (!doc?.hidden) { drawFrame(nowMs(), true); if (!isReduced()) rafId = reqAF(stepLoop); }
+    if (MO && doc?.documentElement) { try { blurObs = new MO(() => syncWakeState()); blurObs.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-ag-cs-win-blur'] }); } catch {} }
+    if (!isDormant()) { drawFrame(nowMs(), true); if (!isReduced()) rafId = reqAF(stepLoop); }
+    else pendingWakeDraw = true;
     return { wrap, dispose };
   }
 

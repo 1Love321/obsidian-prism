@@ -6,7 +6,9 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { assertNotSymlinkSync, writeFileAtomicSync } from './fs-atomic.mjs';
 import { splitRawPropertyBatches } from './wallpaper-we-vdf.mjs';
-import { detectWeEnvironment } from './wallpaper-we-env.mjs';
+import {
+  WE_CONTROL_CHAR_RE, detectWeEnvironment, getDefaultBaseDir, resolveDlcDir, isPlainObject, runExecWeFile,
+} from './wallpaper-we-env.mjs';
 import { cleanupAllSceneWindows } from './wallpaper-scene-ledger.mjs';
 import {
   buildFfmpegCaptureArgs, createWeRecorder, parseFfmpegProgressSeconds, removeSafeDirSync,
@@ -23,23 +25,14 @@ export const DEFAULT_OFFSCREEN_WINDOW_POS = -32000;
 export const FORBIDDEN_GLOBAL_WE_COMMANDS = new Set(['pause', 'play', 'stop', 'mute', 'unmute']);
 export const WORKSHOP_ID_RE = /^\d{1,20}$/;
 
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const FORBIDDEN_OBJ_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const BLOCKED_PROP_KEY_RE = /[\x00-\x1f\x7f"']|RAW~\(|\)~END|<(?:img|a\b|script|style|iframe|br|div|span)|^imgsrc(?:file|https?)/i;
-const WE_APP_ID = '431960';
 const MAX_PROPS_BYTES = 256 * 1024;
 const DEFAULT_EXEC_TIMEOUT_MS = 10000;
 const DEFAULT_BATCH_RAW_LIMIT = 1000;
 const DEFAULT_BATCH_DELAY_MS = 120;
 
-const getDefaultBaseDir = (homeDir = os.homedir()) =>
-  path.join(path.resolve(homeDir), '.gemini', 'antigravity', 'sidecar_data', 'obsidian-prism');
-const resolveDlcDir = (opts = {}) => (typeof opts.dlcDir === 'string' && opts.dlcDir.trim()
-  ? path.resolve(opts.dlcDir.trim())
-  : path.join(typeof opts.baseDir === 'string' && opts.baseDir.trim() ? path.resolve(opts.baseDir.trim()) : getDefaultBaseDir(opts.homeDir || os.homedir()), 'dlc'));
-const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const clampInt = (val, min, max, fb) => (Number.isFinite(Number(val)) ? Math.max(min, Math.min(max, Math.round(Number(val)))) : fb);
-const safeExists = (fn, p) => { try { return Boolean(p && fn(p)); } catch { return false; } };
 
 function sanitizeJsonValue(val, depth = 0, isPropsRoot = false) {
   if (depth > 8) return null;
@@ -86,7 +79,7 @@ export function assertValidWorkshopId(workshopId) {
 
 export function sanitizeWindowTitle(windowTitle = DEFAULT_WE_WINDOW_TITLE) {
   const title = String(windowTitle ?? DEFAULT_WE_WINDOW_TITLE).trim();
-  if (!title || title.length > 128 || CONTROL_CHAR_RE.test(title) || /["'`]/.test(title)) {
+  if (!title || title.length > 128 || WE_CONTROL_CHAR_RE.test(title) || /["'`]/.test(title)) {
     throw new Error('Invalid Wallpaper Engine window title');
   }
   return title;
@@ -98,7 +91,7 @@ export function assertSafeWeArgs(args) {
   let controlCmd = ''; let hasLocation = false; let hasPlayInWindow = false;
   for (let i = 0; i < args.length; i += 1) {
     const token = String(args[i] ?? '');
-    if (CONTROL_CHAR_RE.test(token)) throw new Error('Wallpaper Engine CLI arg contains illegal control characters');
+    if (WE_CONTROL_CHAR_RE.test(token)) throw new Error('Wallpaper Engine CLI arg contains illegal control characters');
     const lower = token.trim().toLowerCase();
     if (FORBIDDEN_GLOBAL_WE_COMMANDS.has(lower)) throw new Error(`Forbidden global Wallpaper Engine command rejected: "${token}"`);
     if (lower === '-control') {
@@ -119,7 +112,7 @@ export function buildOpenWallpaperArgs({
   x, y, edgePosition = false, skipPosition = false,
 } = {}) {
   const filePath = typeof projectJsonPath === 'string' ? projectJsonPath.trim() : '';
-  if (!filePath || CONTROL_CHAR_RE.test(filePath)) throw new Error('projectJsonPath must be a valid non-empty file path');
+  if (!filePath || WE_CONTROL_CHAR_RE.test(filePath)) throw new Error('projectJsonPath must be a valid non-empty file path');
   const safeW = clampInt(width, 160, 7680, 1920), safeH = clampInt(height, 90, 4320, 1080);
   const args = [
     '-control', 'openWallpaper', '-file', filePath, '-playInWindow', sanitizeWindowTitle(windowTitle),
@@ -151,31 +144,16 @@ export function buildCloseWallpaperArgs({ windowTitle = DEFAULT_WE_WINDOW_TITLE 
   return assertSafeWeArgs(['-control', 'closeWallpaper', '-location', sanitizeWindowTitle(windowTitle)]);
 }
 
-function runExecFile(execFileImpl, file, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    try {
-      execFileImpl(
-        file, args,
-        { encoding: 'utf8', windowsHide: true, timeout: DEFAULT_EXEC_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024, ...options },
-        (err, stdout, stderr) => {
-          if (err) { err.stdout = stdout; err.stderr = stderr; reject(err); return; }
-          resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
-        }
-      );
-    } catch (err) { reject(err); }
-  });
-}
-
 export async function execWeCommand(weExe, args, opts = {}) {
   assertSafeWeArgs(args);
   const exePath = typeof weExe === 'string' ? weExe.trim() : '';
-  if (!exePath || CONTROL_CHAR_RE.test(exePath)) throw new Error('Wallpaper Engine executable path is missing');
+  if (!exePath || WE_CONTROL_CHAR_RE.test(exePath)) throw new Error('Wallpaper Engine executable path is missing');
   const execFileImpl = typeof opts.execFileImpl === 'function' ? opts.execFileImpl : execFile;
   const runBatch = (batchArgs) => {
     const hasRaw = batchArgs.some((a) => String(a).startsWith('RAW~(') && String(a).endsWith(')~END'));
     const verbatim = process.platform === 'win32' && hasRaw;
     const finalArgs = verbatim ? batchArgs.map((a) => (!String(a).startsWith('RAW~(') && /\s/.test(String(a)) ? `"${a}"` : a)) : batchArgs;
-    return runExecFile(execFileImpl, exePath, finalArgs, { timeout: opts.timeoutMs || DEFAULT_EXEC_TIMEOUT_MS, windowsHide: true, ...(verbatim ? { windowsVerbatimArguments: true } : {}) });
+    return runExecWeFile(execFileImpl, exePath, finalArgs, { timeout: opts.timeoutMs || DEFAULT_EXEC_TIMEOUT_MS, windowsHide: true, ...(verbatim ? { windowsVerbatimArguments: true } : {}) });
   };
   const pIdx = args.findIndex((a) => String(a) === '-properties');
   const rawArg = pIdx >= 0 ? String(args[pIdx + 1] ?? '') : '';
@@ -258,11 +236,12 @@ export function createWeBridgeService(opts = {}) {
   let propEpoch = 0;
   const inflightPropTasks = new Set();
 
-  async function detectEnvironment(forceRefresh = false) {
-    if (forceRefresh !== true && cachedEnv && Date.now() - envCachedAt < envCacheTtlMs) return cachedEnv;
-    if (forceRefresh !== true && envInFlight) return envInFlight;
+  async function detectEnvironment(forceOrOpts = false) {
+    const forceRefresh = forceOrOpts === true || Boolean(isPlainObject(forceOrOpts) && (forceOrOpts.forceRefresh === true || forceOrOpts.force === true));
+    if (!forceRefresh && cachedEnv && Date.now() - envCachedAt < envCacheTtlMs) return cachedEnv;
+    if (!forceRefresh && envInFlight) return envInFlight;
     const request = typeof opts.detectEnvironmentImpl === 'function'
-      ? Promise.resolve(opts.detectEnvironmentImpl({ forceRefresh: forceRefresh === true }))
+      ? Promise.resolve(opts.detectEnvironmentImpl({ forceRefresh }))
       : detectWeEnvironment({
         platform: opts.platform, execFileImpl, existsSync: existsFn, readFileSync: readFileFn,
         env: opts.env, dlcDir, baseDir, ffmpegExe: opts.ffmpegExe,

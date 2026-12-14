@@ -2,7 +2,7 @@
 import { extractScopeKeyFromTitle, extractScopeKeyFromUri } from './telemetry-scope.mjs';
 import { evaluateTargetInfoChange, isSameSpaDocumentRoute } from './session-fsm.mjs';
 
-function normalizeDocUrlWithoutHashOrTab(rawUrl) {
+function normalizeUrlStrippingParam(rawUrl, ignoredParamLower, fallbackStripRegex = null) {
   const s = String(rawUrl || '').trim();
   if (!s) return '';
   const hashIdx = s.indexOf('#');
@@ -11,57 +11,30 @@ function normalizeDocUrlWithoutHashOrTab(rawUrl) {
     const u = new URL(noHash);
     const params = [];
     for (const [k, v] of u.searchParams.entries()) {
-      if (k.toLowerCase() === 'tab') continue;
+      if (k.toLowerCase() === ignoredParamLower) continue;
       params.push([k, v]);
     }
     params.sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1));
     const q = params.length ? `?${params.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
     return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${u.pathname}${q}`;
   } catch {
-    return noHash;
+    if (!fallbackStripRegex) return noHash;
+    return noHash.replace(fallbackStripRegex, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : '')).replace(/[?&]$/, '');
   }
+}
+
+function normalizeDocUrlWithoutHashOrTab(rawUrl) {
+  return normalizeUrlStrippingParam(rawUrl, 'tab');
 }
 
 const SPA_CONV_PATH_RE = /^\/(?:c\/[0-9a-f-]{8,}\/?)?$/i;
 
 export function normalizeSwarmUrlKey(rawUrl) {
-  const s = String(rawUrl || '').trim();
-  if (!s) return '';
-  const hashIdx = s.indexOf('#');
-  const noHash = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
-  try {
-    const u = new URL(noHash);
-    const params = [];
-    for (const [k, v] of u.searchParams.entries()) {
-      if (k.toLowerCase() === 'conversationid') continue;
-      params.push([k, v]);
-    }
-    params.sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1));
-    const q = params.length ? `?${params.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
-    return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${u.pathname}${q}`;
-  } catch {
-    return noHash.replace(/([?&])conversationId=[^&#]*(&|$)/gi, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : '')).replace(/[?&]$/, '');
-  }
+  return normalizeUrlStrippingParam(rawUrl, 'conversationid', /([?&])conversationId=[^&#]*(&|$)/gi);
 }
 
 export function normalizeSwarmLogicalKey(rawUrl) {
-  const s = String(rawUrl || '').trim();
-  if (!s) return '';
-  const hashIdx = s.indexOf('#');
-  const noHash = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
-  try {
-    const u = new URL(noHash);
-    const params = [];
-    for (const [k, v] of u.searchParams.entries()) {
-      if (k.toLowerCase() === 'token') continue;
-      params.push([k, v]);
-    }
-    params.sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1));
-    const q = params.length ? `?${params.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
-    return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${u.pathname}${q}`;
-  } catch {
-    return noHash.replace(/([?&])token=[^&#]*(&|$)/gi, (_, p1, p2) => (p1 === '?' && p2 ? '?' : p2 ? p1 : '')).replace(/[?&]$/, '');
-  }
+  return normalizeUrlStrippingParam(rawUrl, 'token', /([?&])token=[^&#]*(&|$)/gi);
 }
 
 /**

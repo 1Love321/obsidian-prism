@@ -32,8 +32,11 @@ import {
   safeMoveBrainDirSync,
   computeMemoryPressureReport,
   parseDarwinVmStatAvailableMb,
+  parseDarwinMemoryPressureFreePct,
+  parseDarwinPressureLevel,
   parseLinuxMeminfoAvailableMb,
   getAvailableOsMemoryMbAsync,
+  probeOsMemoryStatusAsync,
   collectStorageHealthExtrasAsync,
 } from '../sidecars/daemon/brain-archive.mjs';
 import { DaemonLoop } from '../src/daemon/daemon-loop.mjs';
@@ -506,8 +509,10 @@ test('C# CdpClient.cs & Watcher Program.cs anti-dual-boot, <8s .daemon.pid grace
             `/out:${tmpOut}`,
             path.join(ROOT, 'installer/common/MiniJson.cs'),
             path.join(ROOT, 'installer/common/CdpClient.cs'),
+            path.join(ROOT, 'installer/common/WindowsShortcut.cs'),
             path.join(ROOT, 'installer/common/RuntimeChannels.cs'),
             path.join(ROOT, 'installer/watcher/Program.cs'),
+            path.join(ROOT, 'installer/watcher/OneShotRelaunch.cs'),
             path.join(ROOT, 'installer/watcher/FilePicker.cs'),
           ],
           { windowsHide: true, stdio: 'pipe' }
@@ -2000,6 +2005,132 @@ test('PR #333: getAvailableOsMemoryMbAsync & collectStorageHealthExtrasAsync pro
   assert.ok(criticalMac.pressureReasons.includes('os-free-critical'));
 });
 
+test('macOS memory_pressure + kernel pressure level and idle-guard suppression prevent false-positive Level 1 banners', async () => {
+  const mib = 1048576;
+
+  // 1) Pure parsers for Darwin memory_pressure, sysctl pressure level, and vm_stat purgeable pages
+  assert.equal(
+    parseDarwinMemoryPressureFreePct('The system has 17179869184 (1048576 pages with a page size of 16384).\nSystem-wide memory free percentage: 49%\n'),
+    49,
+  );
+  assert.equal(parseDarwinMemoryPressureFreePct('malformed'), null);
+  assert.equal(parseDarwinPressureLevel('1\n'), 1);
+  assert.equal(parseDarwinPressureLevel('2\n'), 2);
+  assert.equal(parseDarwinPressureLevel('4\n'), 4);
+  assert.equal(parseDarwinPressureLevel('99\n'), null);
+  assert.equal(
+    parseDarwinVmStatAvailableMb('page size of 16384 bytes\nPages free: 4096.\nPages inactive: 4096.\nPages purgeable: 4096.\n'),
+    192,
+  );
+
+  // 2) probeOsMemoryStatusAsync uses memory_pressure -Q + sysctl on Darwin and falls back cleanly to vm_stat
+  const liveLikeMac = await probeOsMemoryStatusAsync({
+    platform: 'darwin',
+    totalmemFn: () => 16384 * mib,
+    freememFn: () => 100 * mib,
+    execFileAsync: async (file) => {
+      if (file === 'memory_pressure') return 'System-wide memory free percentage: 50%\n';
+      if (file === 'sysctl') return '1\n';
+      throw new Error(`unexpected cmd: ${file}`);
+    },
+  });
+  assert.equal(liveLikeMac.availableMb, 8192);
+  assert.equal(liveLikeMac.osPressureLevel, 1);
+
+  const fallbackMac = await probeOsMemoryStatusAsync({
+    platform: 'darwin',
+    totalmemFn: () => 16384 * mib,
+    freememFn: () => 100 * mib,
+    execFileAsync: async (file) => {
+      if (file === 'memory_pressure') throw new Error('ENOENT');
+      if (file === 'sysctl') return '1\n';
+      if (file === 'vm_stat') return 'page size of 16384 bytes\nPages free: 65536.\nPages inactive: 131072.\nPages purgeable: 65536.\n';
+      throw new Error(`unexpected cmd: ${file}`);
+    },
+  });
+  assert.equal(fallbackMac.availableMb, 4096);
+  assert.equal(fallbackMac.osPressureLevel, 1);
+
+  // 3) computeMemoryPressureReport honors Darwin kernel pressure level and proportional 8GB thresholds
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3700, osTotalMb: 16384, osPressureLevel: 1 }).memoryPressureLevel,
+    0,
+  );
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3700, osTotalMb: 16384, osPressureLevel: 2 }).memoryPressureLevel,
+    2,
+  );
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3700, osTotalMb: 16384, osPressureLevel: 4 }).memoryPressureLevel,
+    3,
+  );
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3500, osTotalMb: 8192 }).memoryPressureLevel,
+    0,
+  );
+
+  // 4) checkStorageGuardAndNotify suppresses archive banner when DB/brain/LS are healthy, 0 subagents archivable, and only os-free-low fires
+  const tmpRoot = mkTmp('prism-sg-mild-os-low-');
+  try {
+    const convDir = path.join(tmpRoot, 'conversations');
+    const archiveDir = path.join(tmpRoot, 'archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const mainId = makeGuid(912);
+    fs.writeFileSync(path.join(convDir, `${mainId}.db`), 'main-ok');
+    const daemon = new PrismDaemon({
+      rootDir: ROOT,
+      storageGuardStatePath: path.join(tmpRoot, 'sg-state.json'),
+      enableStorageGuardTimer: false,
+      enableAutoUpdateTimer: false,
+      silent: true,
+    });
+    daemon.sessions.set('ws://local-mild', {
+      scopeKey: 'local',
+      session: {
+        closed: false,
+        send: async () => ({ result: { value: { mounted: true } } }),
+        evaluate: async () => ({ dismissed: true }),
+      },
+    });
+    const mildRes = await daemon._checkStorageGuardAndNotify({
+      convDir,
+      archiveDir,
+      brainMb: 349,
+      brainCount: 12,
+      osFreeMb: 3700,
+      osTotalMb: 16384,
+      agyFamilyMb: 1200,
+      lsMemoryMb: 100,
+      gomemlimitCurrent: '',
+      summaries: new Map([[mainId, { title: 'Main', status: 'IDLE', lastModifiedMs: Date.now() - 10000 }]]),
+      checkIdle: async () => ({ idle: true }),
+    });
+    assert.equal(mildRes.shown, false);
+    assert.equal(mildRes.reason, 'nothing-archivable');
+
+    // Level 2 real pressure still notifies
+    const warnRes = await daemon._checkStorageGuardAndNotify({
+      convDir,
+      archiveDir,
+      brainMb: 349,
+      brainCount: 12,
+      osFreeMb: 2000,
+      osTotalMb: 16384,
+      osPressureLevel: 2,
+      agyFamilyMb: 1200,
+      lsMemoryMb: 100,
+      gomemlimitCurrent: '',
+      summaries: new Map([[mainId, { title: 'Main', status: 'IDLE', lastModifiedMs: Date.now() - 10000 }]]),
+      checkIdle: async () => ({ idle: true }),
+    });
+    assert.equal(warnRes.shown, true);
+    assert.equal(warnRes.health.memoryPressureLevel, 2);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
 test('evaluateWindowsFastLoopGuardSync omits /V, tolerates localized no-task lines, fails closed & supports 2000ms loop throttle', () => {
   const tmpRoot = mkTmp('prism-fast-loop-guard-');
   try {
@@ -2670,4 +2801,301 @@ test('P1-1 & P1-2: settleBaseline avoids <12s false recent-metadata-write abort 
     clearVerifiedRefusedHubCache();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+});
+
+test('Issue #343: macOS sidecar_sdk helpers are exempted into ignoredSidecars while desktop/Electron/LS processes remain blockers', async () => {
+  const { isPosixPluginSidecarCommandLine, inspectLanguageServerProcesses, parsePosixProcessList } = await import(
+    '../sidecars/daemon/archive-process-gate.mjs'
+  );
+
+  const sidecarCompose = '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js ../launch.mjs compose-preview';
+  const sidecarMain = '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js main.mjs';
+  const mainApp = '/Applications/Antigravity.app/Contents/MacOS/Antigravity --remote-debugging-port=0';
+  const rendererHelper = '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer) --type=renderer';
+  const gpuHelper = '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper --type=gpu-process --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js';
+  const plainHelper = '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper --some-other-arg';
+  const lsProc = '/Applications/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js';
+
+  assert.equal(isPosixPluginSidecarCommandLine(sidecarCompose), true);
+  assert.equal(isPosixPluginSidecarCommandLine(sidecarMain), true);
+  assert.equal(isPosixPluginSidecarCommandLine(mainApp), false);
+  assert.equal(isPosixPluginSidecarCommandLine(rendererHelper), false);
+  assert.equal(isPosixPluginSidecarCommandLine(gpuHelper), false);
+  assert.equal(isPosixPluginSidecarCommandLine(plainHelper), false);
+  assert.equal(isPosixPluginSidecarCommandLine(lsProc), false);
+
+  const psOnlySidecars = `90580 ${sidecarCompose}\n90582 ${sidecarMain}\n`;
+  assert.equal(parsePosixProcessList(psOnlySidecars, { platform: 'darwin' }), false);
+  const resOnly = inspectLanguageServerProcesses({ platform: 'darwin', exec: () => psOnlySidecars });
+  assert.equal(resOnly.running, false);
+  assert.deepEqual(resOnly.blockers, []);
+  assert.equal(resOnly.ignoredSidecars.length, 2);
+  assert.equal(resOnly.ignoredSidecars[0].pid, 90580);
+  assert.equal(resOnly.ignoredSidecars[0].sidecarSdk, true);
+
+  for (const [label, line] of [
+    ['mainApp', `1001 ${mainApp}`],
+    ['renderer', `1002 ${rendererHelper}`],
+    ['gpu', `1003 ${gpuHelper}`],
+    ['plainHelper', `1004 ${plainHelper}`],
+    ['language_server', `1005 ${lsProc}`],
+  ]) {
+    const res = inspectLanguageServerProcesses({ platform: 'darwin', exec: () => `${psOnlySidecars}${line}\n` });
+    assert.equal(res.running, true, `${label} must remain a blocker even when sidecar_sdk helpers exist`);
+    assert.equal(res.blockers.length, 1);
+  }
+
+  // PR #346 edge cases: quoted paths & Helper (<variant>) e.g. Antigravity Helper (Plugin)
+  const quotedPluginSidecar = '"/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Plugin).app/Contents/MacOS/Antigravity Helper (Plugin)" --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js main.mjs';
+  const singleQuotedSidecar = "'/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper' --import='file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js' compose-preview";
+  const quotedMainApp = '"/Applications/Antigravity.app/Contents/MacOS/Antigravity" --remote-debugging-port=0';
+  const spoofedMainApp = '"/Applications/Antigravity.app/Contents/MacOS/Antigravity" --user-data-dir="/tmp/Antigravity Helper.app/Contents/MacOS/Antigravity Helper" --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js';
+  const quotedRenderer = '"/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Plugin).app/Contents/MacOS/Antigravity Helper (Plugin)" --type="renderer" --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js';
+  const plainPluginHelper = '"/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Plugin).app/Contents/MacOS/Antigravity Helper (Plugin)" --some-arg';
+  const quotedLs = '"/Applications/Antigravity.app/Contents/Resources/app/extensions/antigravity/bin/language_server_macos_arm" --import=file:///Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js';
+
+  assert.equal(isPosixPluginSidecarCommandLine(quotedPluginSidecar), true);
+  assert.equal(isPosixPluginSidecarCommandLine(singleQuotedSidecar), true);
+  assert.equal(isPosixPluginSidecarCommandLine(quotedMainApp), false);
+  assert.equal(isPosixPluginSidecarCommandLine(spoofedMainApp), false);
+  assert.equal(isPosixPluginSidecarCommandLine(quotedRenderer), false);
+  assert.equal(isPosixPluginSidecarCommandLine(plainPluginHelper), false);
+  assert.equal(isPosixPluginSidecarCommandLine(quotedLs), false);
+
+  const psQuotedOnly = `91001 ${quotedPluginSidecar}\n91002 ${singleQuotedSidecar}\n`;
+  const resQuoted = inspectLanguageServerProcesses({ platform: 'darwin', exec: () => psQuotedOnly });
+  assert.equal(resQuoted.running, false);
+  assert.deepEqual(resQuoted.blockers, []);
+  assert.equal(resQuoted.ignoredSidecars.length, 2);
+
+  for (const [label, line] of [
+    ['quotedMainApp', `92001 ${quotedMainApp}`],
+    ['spoofedMainApp', `92002 ${spoofedMainApp}`],
+    ['quotedRenderer', `92003 ${quotedRenderer}`],
+    ['plainPluginHelper', `92004 ${plainPluginHelper}`],
+    ['quotedLs', `92005 ${quotedLs}`],
+  ]) {
+    const res = inspectLanguageServerProcesses({ platform: 'darwin', exec: () => `${psQuotedOnly}${line}\n` });
+    assert.equal(res.running, true, `${label} must remain blocked`);
+    assert.equal(res.blockers.length, 1);
+  }
+});
+
+test('Issue #343: macOS HOST_EXIT_TIMEOUT and HOST_RESTARTED_DURING_SETTLE rescue-relaunch desktop host when main app is absent', async () => {
+  const { executeArchiveTaskSequence, readLastArchiveResult } = await import(
+    '../sidecars/daemon/conversation-archive.mjs'
+  );
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-macos-rescue-'));
+  try {
+    const convDir = path.join(tmpDir, 'conversations');
+    const archiveDir = path.join(tmpDir, 'archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    // 1) HOST_EXIT_TIMEOUT on darwin: desktop main app absent -> rescue relaunch
+    {
+      let launched = 0;
+      const out = await executeArchiveTaskSequence(
+        {
+          action: 'archive-and-restart',
+          convDir,
+          archiveDir,
+          hostPid: 42001,
+          exePath: '/Applications/Antigravity.app',
+          gracefulQuit: true,
+          relaunch: true,
+          waitExitTimeoutMs: 500,
+          pollMs: 50,
+          settleMs: 50,
+        },
+        {
+          platform: 'darwin',
+          requestGracefulQuit: async () => true,
+          inspectProcesses: () => ({
+            running: true,
+            blockers: [{ imageName: 'agy', pid: 48817 }],
+            ignoredAcp: [],
+            ignoredSidecars: [],
+          }),
+          psText: '48817 /Users/test/.local/bin/agy -p /credits --output-format json\n',
+          killFn: () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; },
+          launchHost: async () => { launched += 1; return true; },
+          sleep: async () => {},
+        }
+      );
+      assert.equal(out.ok, false);
+      assert.equal(out.code, 'HOST_EXIT_TIMEOUT');
+      assert.equal(out.relaunched, true, 'macOS HOST_EXIT_TIMEOUT must rescue-relaunch when desktop host is absent');
+      assert.equal(launched, 1);
+    }
+
+    // 2) HOST_RESTARTED_DURING_SETTLE on darwin caused by external agy CLI -> rescue relaunch + blockers persisted
+    {
+      let pollCount = 0;
+      let launched = 0;
+      const out = await executeArchiveTaskSequence(
+        {
+          action: 'archive-and-restart',
+          convDir,
+          archiveDir,
+          hostPid: 42002,
+          exePath: '/Applications/Antigravity.app',
+          gracefulQuit: true,
+          relaunch: true,
+          waitExitTimeoutMs: 500,
+          pollMs: 50,
+          settleMs: 50,
+          recheckGapMs: 50,
+        },
+        {
+          platform: 'darwin',
+          requestGracefulQuit: async () => true,
+          inspectProcesses: () => {
+            pollCount += 1;
+            if (pollCount === 1) return { running: true, blockers: [{ imageName: 'Antigravity', pid: 42002 }], ignoredAcp: [], ignoredSidecars: [] };
+            if (pollCount === 2) return { running: false, blockers: [], ignoredAcp: [], ignoredSidecars: [] };
+            return { running: true, blockers: [{ imageName: 'agy', pid: 48972 }], ignoredAcp: [], ignoredSidecars: [] };
+          },
+          psText: '48972 /Users/test/.local/bin/agy -p /credits --output-format json\n',
+          killFn: () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; },
+          launchHost: async () => { launched += 1; return true; },
+          sleep: async () => {},
+        }
+      );
+      assert.equal(out.ok, false);
+      assert.equal(out.code, 'HOST_RESTARTED_DURING_SETTLE');
+      assert.equal(out.relaunched, true, 'macOS HOST_RESTARTED_DURING_SETTLE must rescue-relaunch when desktop host is absent');
+      assert.equal(launched, 1);
+      const persisted = readLastArchiveResult(archiveDir);
+      assert.equal(persisted?.code, 'HOST_RESTARTED_DURING_SETTLE');
+      assert.equal(persisted?.blockers?.[0]?.imageName, 'agy');
+    }
+
+    // 3) Negative guard: if desktop main Antigravity.app IS present in ps, must NOT double-launch
+    {
+      let launched = 0;
+      const out = await executeArchiveTaskSequence(
+        {
+          action: 'archive-and-restart',
+          convDir,
+          archiveDir,
+          hostPid: 42003,
+          exePath: '/Applications/Antigravity.app',
+          gracefulQuit: true,
+          relaunch: true,
+          waitExitTimeoutMs: 500,
+          pollMs: 50,
+          settleMs: 50,
+        },
+        {
+          platform: 'darwin',
+          requestGracefulQuit: async () => true,
+          inspectProcesses: () => ({
+            running: true,
+            blockers: [{ imageName: 'Antigravity', pid: 50001 }],
+            ignoredAcp: [],
+            ignoredSidecars: [],
+          }),
+          psText: '50001 /Applications/Antigravity.app/Contents/MacOS/Antigravity --remote-debugging-port=0\n',
+          killFn: () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; },
+          launchHost: async () => { launched += 1; return true; },
+          sleep: async () => {},
+        }
+      );
+      assert.equal(out.ok, false);
+      assert.equal(out.code, 'HOST_EXIT_TIMEOUT');
+      assert.equal(out.relaunched, false, 'Must NOT rescue-relaunch when desktop Antigravity.app is still running');
+      assert.equal(launched, 0);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Windows exit gate avoids unfiltered tasklist /V, runs targeted /FI /V only when Antigravity.exe is present, and reports ETIMEDOUT on kill timeout', async () => {
+  const missingLock = path.join(os.tmpdir(), `nonexistent-lock-2stage-${process.pid}`);
+  const deadKill = () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; };
+  const baseOpts = {
+    hostPid: 999999,
+    cdpPort: 59999,
+    cdpAlreadyRefused: true,
+    lockfilePath: missingLock,
+    killFn: deadKill,
+    probeCdpPortFn: async () => ({ status: 'refused' }),
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+  };
+
+  // 1) No Antigravity.exe in base tasklist -> single non-/V call only
+  const callsNoAg = [];
+  const noAgRes = await evaluateWindowsHostExitGateAsync({
+    ...baseOpts,
+    execAsync: async (bin, args) => {
+      callsNoAg.push([bin, [...args]]);
+      assert.equal(args.includes('/V'), false, 'Must not run /V when no Antigravity.exe exists');
+      return Buffer.from('"System","4","Services","0","240 K"\r\n"explorer.exe","1200","Console","1","80,000 K"\r\n', 'utf8');
+    },
+  });
+  assert.equal(noAgRes.running, false);
+  assert.equal(callsNoAg.length, 1);
+  assert.deepEqual(callsNoAg[0], ['tasklist.exe', ['/NH', '/FO', 'CSV']]);
+
+  // 2) Base 5-col Antigravity.exe triggers targeted /FI /V lookup and merges 9-col titles (windowless passes, windowed blocks)
+  const baseWithAg = Buffer.from(
+    '"System","4","Services","0","240 K"\r\n"Antigravity.exe","53001","Console","1","110,000 K"\r\n',
+    'utf8'
+  );
+  const callsSidecar = [];
+  const sidecarPass = await evaluateWindowsHostExitGateAsync({
+    ...baseOpts,
+    execAsync: async (bin, args) => {
+      callsSidecar.push([bin, [...args]]);
+      if (!args.includes('/V')) return baseWithAg;
+      assert.deepEqual(args, ['/FI', 'IMAGENAME eq Antigravity.exe', '/NH', '/FO', 'CSV', '/V']);
+      return Buffer.from('"Antigravity.exe","53001","Console","1","110,000 K","Unknown","HOST\\User","0:00:00","N/A"\r\n', 'utf8');
+    },
+  });
+  assert.equal(sidecarPass.running, false);
+  assert.equal(sidecarPass.ignoredSidecars.length, 1);
+  assert.equal(callsSidecar.length, 2);
+
+  const windowedBlock = evaluateWindowsHostExitGateSync({
+    ...baseOpts,
+    exec: (_bin, args) => {
+      if (!args.includes('/V')) return baseWithAg;
+      assert.deepEqual(args, ['/FI', 'IMAGENAME eq Antigravity.exe', '/NH', '/FO', 'CSV', '/V']);
+      return Buffer.from('"Antigravity.exe","53001","Console","1","110,000 K","Running","HOST\\User","0:00:12","Antigravity"\r\n', 'utf8');
+    },
+  });
+  assert.equal(windowedBlock.running, true);
+  assert.equal(windowedBlock.blockers[0].pid, 53001);
+  assert.equal(windowedBlock.blockers[0].windowTitle, 'Antigravity');
+
+  // 3) Antigravity.exe exits between stage 1 & stage 2 (localized GBK no-match) -> passes safely
+  const zhGbkNoMatch = Buffer.from([
+    0xd0, 0xc5, 0xcf, 0xa2, 0x3a, 0x20, 0xc3, 0xbb, 0xd3, 0xd0, 0xd4, 0xcb,
+    0xd0, 0xd0, 0xb5, 0xc4, 0xc8, 0xce, 0xce, 0xf1, 0xc6, 0xa5, 0xc5, 0xe4,
+    0xd6, 0xb8, 0xb6, 0xa8, 0xb1, 0xea, 0xd7, 0xbc, 0xa1, 0xa3, 0x0d, 0x0a,
+  ]);
+  const exitedMidway = evaluateWindowsHostExitGateSync({
+    ...baseOpts,
+    exec: (_bin, args) => (args.includes('/V') ? zhGbkNoMatch : baseWithAg),
+  });
+  assert.equal(exitedMidway.running, false);
+
+  // 4) Malformed stage-2 output fails closed (keeps 5-col row -> <missing-title-col>)
+  const malformedStage2 = evaluateWindowsHostExitGateSync({
+    ...baseOpts,
+    exec: (_bin, args) => (args.includes('/V') ? Buffer.from('garbage-output\r\n', 'utf8') : baseWithAg),
+  });
+  assert.equal(malformedStage2.running, true);
+  assert.equal(malformedStage2.blockers[0].windowTitle, '<missing-title-col>');
+
+  // 5) Killed timeout without err.code surfaces ETIMEDOUT instead of generic ERR
+  const timeoutErr = Object.assign(new Error('Command failed'), { code: null, killed: true, signal: 'SIGTERM' });
+  const timeoutRes = await evaluateWindowsHostExitGateAsync({
+    ...baseOpts,
+    execAsync: async () => { throw timeoutErr; },
+  });
+  assert.equal(timeoutRes.running, true);
+  assert.equal(timeoutRes.blockers[0].imageName, '<probe-error:ETIMEDOUT>');
 });

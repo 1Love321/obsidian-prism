@@ -7,10 +7,13 @@
       MIN_EXPANDED_WIDTH_PX, MAX_EXPANDED_WIDTH_PX,
       HOVER_EXPAND_DELAY_MS, HOVER_COLLAPSE_DELAY_MS, CLOSE_REVEAL_COOLDOWN_MS,
       TOP_INSET_CSS_VALUE, TOP_INSET_STACKED_MIN_PX, TOP_INSET_STACKED_MAX_PX,
-      ATTR_PINNED, ATTR_HOVER_EXPANDED, ATTR_CLOSE_READY, ATTR_TOP_CLUSTER, ATTR_TOP_CLUSTER_ROW,
-      safe, isFn, clampNum, ha, ra, setAttrIfChanged, qs,
-      getOwnDomBus, computeMaxExpandedWidth, readElementBoxHeight, stripNodeVtabsAttrs,
+      ATTR_PINNED, ATTR_HOVER_EXPANDED, ATTR_CLOSE_READY, ATTR_TOP_CLUSTER, ATTR_TOP_CLUSTER_ROW, ATTR_CTX_OPEN,
+      safe, isFn, clampNum, ha, ra, sa, setAttrIfChanged, qs, ownedEl, removeEl, svgEl, svgRoot,
+      resolveToggleLabels, getOwnDomBus, computeMaxExpandedWidth, readElementBoxHeight, stripNodeVtabsAttrs,
     } = ns;
+
+    const CTX_MENU_SEL = '.ag-cs-vtabs-ctx-menu';
+    const CTX_MENU_EDGE_PX = 8;
 
     function createCollapsedUxManager(ctx) {
       let hostEl = null, stripEl = null, clusterEl = null;
@@ -21,6 +24,8 @@
       let dragHold = false, ctxHold = false, keyHold = false, keyNavAt = 0, pointerDownAt = 0, lastFocusEl = null;
       let cachedRailRect = null, cachedClusterRect = null, boundsDirty = true;
       let actEl = null, actId = '', actCanClose = false, closeReady = false;
+      let measureSlot = { id: null, isRaf: false };
+      let ctxMenuEl = null, ctxMenuUnsubs = [], ctxMenuOpen = false;
 
       const clrExpT = () => { if (expandTimer !== null) { safe(() => ctx.clrT(expandTimer)); expandTimer = null; } };
       const clrColT = () => { if (collapseTimer !== null) { safe(() => ctx.clrT(collapseTimer)); collapseTimer = null; } };
@@ -51,6 +56,25 @@
         cachedRailRect = readRectBox(stripEl);
         cachedClusterRect = readRectBox(clusterEl);
         boundsDirty = false;
+      }
+
+      // 写后即读收口：DOM/CSS 变量写入后一律延迟到下一帧读阶段测量（合并去重，destroy 时取消）
+      function cancelMeasure() {
+        if (measureSlot.id === null) return;
+        ctx.cancelScheduled(measureSlot);
+      }
+
+      function scheduleMeasure() {
+        if (measureSlot.id !== null || ctx.isDestroyed()) return;
+        const run = () => {
+          measureSlot.id = null;
+          measureSlot.isRaf = false;
+          if (ctx.isDestroyed() || !hoverExpanded) return;
+          measureHoverBounds();
+        };
+        const req = ctx.getReqRaf ? ctx.getReqRaf() : null;
+        if (req) { measureSlot.isRaf = true; measureSlot.id = req(run); }
+        else { measureSlot.isRaf = false; measureSlot.id = ctx.setT(run, 0); }
       }
 
       function stopBoundsWatch() {
@@ -172,7 +196,7 @@
         boundsDirty = true;
         applyHoverDom(true, Boolean(fromTeardown));
         startBoundsWatch();
-        if (boundsDirty) measureHoverBounds();
+        scheduleMeasure();
       }
 
       function setHoverExpanded(next, fromTeardown) {
@@ -180,6 +204,7 @@
         if (!flag) {
           stopCorridorWatch();
           stopBoundsWatch();
+          cancelMeasure();
           clearCachedBounds();
         }
         if (flag === hoverExpanded) {
@@ -347,14 +372,138 @@
         }
         if (hoverExpanded) {
           startBoundsWatch();
-          measureHoverBounds();
+          scheduleMeasure();
           if (!canHold()) scheduleCollapse();
         } else if (clusterChanged) {
+          cancelMeasure();
           clearCachedBounds();
         }
       }
 
+      // 窄栏右键菜单：「悬停窄栏时自动展开」唯一入口（顶栏 / 列表空白区 / 标签项）
+      function closeCtxMenu() {
+        for (let i = 0; i < ctxMenuUnsubs.length; i++) safe(ctxMenuUnsubs[i]);
+        ctxMenuUnsubs = [];
+        if (ctxMenuEl) { removeEl(ctxMenuEl); ctxMenuEl = null; }
+        if (ctxMenuOpen) {
+          ctxMenuOpen = false;
+          ctxHold = false;
+          for (const el of [hostEl, stripEl, clusterEl]) {
+            if (el && ha(el, ATTR_CTX_OPEN)) ra(el, ATTR_CTX_OPEN);
+          }
+          if (hoverExpanded && !canHold()) scheduleCollapse();
+        }
+      }
+
+      // 唯一勾选行（mark + label），勾选标记在 renderCtxCheck 中按状态重绘
+      function buildCtxMenuItem(doc, label) {
+        const item = ownedEl(doc, 'div');
+        item.className = 'ag-cs-vtabs-ctx-item';
+        sa(item, 'role', 'menuitemcheckbox');
+        sa(item, 'tabindex', '-1');
+        const mark = ownedEl(doc, 'span');
+        mark.className = 'ag-cs-vtabs-ctx-check';
+        sa(mark, 'aria-hidden', 'true');
+        const text = ownedEl(doc, 'span');
+        text.className = 'ag-cs-vtabs-ctx-label';
+        text.textContent = label;
+        item.appendChild(mark);
+        item.appendChild(text);
+        return { item, mark };
+      }
+
+      function renderCtxCheck(doc, mark, on) {
+        if (on === Boolean(mark.firstChild)) return;
+        while (mark.firstChild) removeEl(mark.firstChild);
+        if (!on || !isFn(doc.createElementNS)) return;
+        // 复用统一 SVG 根（viewBox 0 0 16 16 / currentColor / round caps），仅覆盖勾选笔画粗细
+        const svg = svgRoot(doc, 12);
+        sa(svg, 'stroke-width', '1.9');
+        svg.appendChild(svgEl(doc, 'polyline', { points: '3.2 8.4 6.6 11.8 12.8 4.6' }));
+        mark.appendChild(svg);
+      }
+
+      function clampCtxCoord(coord, viewportSize, menuSize) {
+        const v = Number.isFinite(coord) ? coord : 0;
+        // 内层 Math.max(8, ...) 兜底：视口比菜单还窄（viewportSize - menuSize - 8 < 8）时坐标仍不落出左/上边缘
+        return Math.max(CTX_MENU_EDGE_PX, Math.min(v, Math.max(CTX_MENU_EDGE_PX, viewportSize - menuSize - CTX_MENU_EDGE_PX)));
+      }
+
+      function positionCtxMenu(menu, ev) {
+        const vw = Number(ctx.win?.innerWidth) || 0;
+        const vh = Number(ctx.win?.innerHeight) || 0;
+        const rect = isFn(menu.getBoundingClientRect) ? safe(() => menu.getBoundingClientRect()) : null;
+        const mw = rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 220;
+        const mh = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 44;
+        menu.style.left = `${Math.round(clampCtxCoord(Number(ev?.clientX), vw, mw))}px`;
+        menu.style.top = `${Math.round(clampCtxCoord(Number(ev?.clientY), vh, mh))}px`;
+      }
+
+      function openCtxMenu(ev) {
+        const doc = ctx.doc;
+        if (!doc || ctx.isDestroyed() || !ctx.isActive() || !stripEl) return;
+        ev?.preventDefault?.();
+        closeCtxMenu();
+        ctxMenuOpen = true;
+        ctxHold = true;
+        clrColT();
+        const label = resolveToggleLabels(ctx.resolveLang ? ctx.resolveLang() : '').hoverAutoExpand;
+        const menu = ownedEl(doc, 'div');
+        menu.className = 'ag-cs-vtabs-ctx-menu';
+        sa(menu, 'role', 'menu');
+        sa(menu, 'aria-label', label);
+        const { item, mark } = buildCtxMenuItem(doc, label);
+        const syncItem = () => {
+          const on = Boolean(ctx.isHoverAutoExpandEnabled());
+          sa(item, 'aria-checked', on ? 'true' : 'false');
+          renderCtxCheck(doc, mark, on);
+        };
+        syncItem();
+        const onClick = (cev) => {
+          cev?.preventDefault?.();
+          cev?.stopPropagation?.();
+          ctx.toggleHoverAutoExpand?.();
+          syncItem();
+        };
+        item.addEventListener?.('click', onClick);
+        ctxMenuUnsubs.push(() => item.removeEventListener?.('click', onClick));
+        menu.appendChild(item);
+        const host = doc.body || doc.documentElement;
+        if (!host) { ctxMenuOpen = false; ctxHold = false; return; }
+        host.appendChild(menu);
+        ctxMenuEl = menu;
+        for (const el of [hostEl, stripEl, clusterEl]) {
+          if (el) setAttrIfChanged(el, ATTR_CTX_OPEN, '1');
+        }
+        positionCtxMenu(menu, ev);
+        // 菜单开启期间统一监听：外部按下 / Esc / 失焦 / 滚动一律关闭（同一组解绑收口到 ctxMenuUnsubs）
+        const close = () => closeCtxMenu();
+        const onDocPointerDown = (pev) => { if (!ctxMenuEl?.contains?.(pev?.target)) close(); };
+        const onDocKeyDown = (kev) => { if (kev?.key === 'Escape') close(); };
+        for (const [target, name, fn, cap] of [
+          [doc, 'pointerdown', onDocPointerDown, true],
+          [doc, 'keydown', onDocKeyDown, true],
+          [ctx.win, 'blur', close, false],
+          [ctx.win, 'scroll', close, true],
+        ]) {
+          if (!target || !isFn(target.addEventListener)) continue;
+          safe(() => target.addEventListener(name, fn, cap));
+          ctxMenuUnsubs.push(() => safe(() => target.removeEventListener?.(name, fn, cap)));
+        }
+      }
+
+      // 窄栏右键唯一入口：仅当事件命中 stripEl 内部（顶栏 / 列表空白区 / 任意标签项）时才弹菜单。
+      // stripEl 之外（聊天区 / 代码区 / 左栏）的右键事件 100% 不拦截、不 preventDefault。
+      function onStripContextMenu(ev) {
+        if (ctx.isDestroyed() || !ctx.isActive() || ctx.win?.__agPrismContextMenu?.isActive?.()) return;
+        const tgt = ev?.target;
+        if (!stripEl || !tgt || !stripEl.contains(tgt) || tgt.closest?.(CTX_MENU_SEL)) return;
+        openCtxMenu(ev);
+      }
+
       function detach() {
+        closeCtxMenu();
+        cancelMeasure();
         clearHoverExpand(true);
         clrCloseReadyT();
         unbindClusterListeners();
@@ -375,6 +524,7 @@
           ['keydown', onKeyCommon], ['dragstart', () => holdStart(true)],
           ['dragend', dragEnd], ['drop', dragEnd], ['contextmenu', () => holdStart(false)],
         ]) bindEv(strip, ev, fn, false, stripUnsubs);
+        bindEv(strip, 'contextmenu', onStripContextMenu, false, stripUnsubs);
         if (ctx.doc) {
           bindEv(ctx.doc, 'keydown', onKeyCommon, true, docUnsubs);
           bindEv(ctx.doc, 'pointerdown', onPointerDown, true, docUnsubs);
@@ -400,6 +550,8 @@
 
       function onActiveTabChanged(tabEl, tabId, isInit, canClose = true) {
         if (!tabEl) {
+          // 活动标签消失：同样立即收口右键菜单（释放 ctxHold + 临时监听 + 重新评估 260ms 收拢）
+          closeCtxMenu();
           clrCloseReadyT(); actEl = null; actId = ''; actCanClose = false; closeReady = false;
           return;
         }
@@ -408,6 +560,9 @@
         const prev = actEl;
         const prevCanClose = actCanClose;
         const changed = Boolean(tabEl !== actEl || (normId && normId !== actId) || eligible !== prevCanClose);
+        // 无 pointerdown 的切标签（快捷键 / 宿主侧切换）也必须立即关闭右键菜单并释放 ctxHold，
+        // 其余指针 / 焦点 / 拖拽锁一律不受影响（closeCtxMenu 仅重置 ctxHold 并按 canHold() 重新评估收拢）
+        if (changed) closeCtxMenu();
         const clearCloseMarks = () => ctx.runInternalMut(() => {
           for (const el of [prev, tabEl]) {
             if (el && ha(el, ATTR_CLOSE_READY)) { ra(el, ATTR_CLOSE_READY); ctx.deletePrevMark(el, ATTR_CLOSE_READY); }
@@ -447,9 +602,12 @@
         computeHoverWidth,
         clearHoverExpand: (fromTd) => clearHoverExpand(Boolean(fromTd)),
         isHoverExpanded: () => hoverExpanded,
+        isCtxMenuOpen: () => ctxMenuOpen,
+        closeCtxMenu,
+        openCtxMenu,
         isTabCloseReady: (tab) => Boolean(closeReady && actCanClose && tab && tab === actEl),
         getHoverWidthCss: () => `${computeHoverWidth()}px`,
-        destroy: () => { detach(); actEl = null; actId = ''; actCanClose = false; closeReady = false; },
+        destroy: () => { closeCtxMenu(); cancelMeasure(); detach(); actEl = null; actId = ''; actCanClose = false; closeReady = false; },
       };
     }
 
@@ -496,7 +654,7 @@
       return el;
     }
 
-    Object.assign(ns, { createCollapsedUxManager, computeStackedTopInsetCss, syncTopClusterChrome });
+    Object.assign(ns, { createCollapsedUxManager, computeStackedTopInsetCss, syncTopClusterChrome, CTX_MENU_SEL });
   }
 
   if (typeof __vtabsInit === 'function') __vtabsInit(init);

@@ -389,6 +389,8 @@ test('Issue #62 Multi-Pane Telemetry & Single-Vial Follow: independent bars/RO/c
   sb.window = sb;
   sb.globalThis = sb;
 
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'capsule-skin.js'), 'utf8'), sb);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'telemetry-speed-card.js'), 'utf8'), sb);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'), 'utf8'), sb);
   const tel = sb.__agPrismTelemetry;
   tel.sync({ telemetryModule: 'on', language: 'zh-CN' });

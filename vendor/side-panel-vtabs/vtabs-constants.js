@@ -15,6 +15,7 @@
 
   function init(ns) {
     const HOST_SEL = resolveHostSelectors(ns);
+    ns.resolveHostSelectors = resolveHostSelectors;
     const STORAGE_COLLAPSED_KEY = 'ag-prism:side-panel-vtabs-collapsed';
     const STORAGE_WIDTH_KEY = 'ag-prism:side-panel-vtabs-width';
     const STORAGE_HOVER_EXPAND_KEY = 'ag-prism:side-panel-vtabs-hover-expand';
@@ -29,8 +30,8 @@
     const CAUSTIC_DURATION_MS = 920;
     const GLIDE_SAFETY_MS = 420;
     const REDUX_MISS_COOLDOWN_MS = 2500;
-    const HOVER_EXPAND_DELAY_MS = 220;
-    const HOVER_COLLAPSE_DELAY_MS = 220;
+    const HOVER_EXPAND_DELAY_MS = 180;
+    const HOVER_COLLAPSE_DELAY_MS = 260;
     const CLOSE_REVEAL_COOLDOWN_MS = 350;
     const SVG_NS = 'http://www.w3.org/2000/svg';
     // @host-compat: 选择器统一收口至 src/compat/host-selectors.cjs (HOST_INTERACTION_SELECTORS)
@@ -46,30 +47,33 @@
     const ATTR_CLOSE_READY = 'data-ag-vtabs-close-ready';
     const ATTR_TOP_CLUSTER = 'data-ag-vtabs-top-cluster';
     const ATTR_TOP_CLUSTER_ROW = 'data-ag-vtabs-top-cluster-row';
+    const ATTR_ROLE = 'data-ag-vtabs-role';
+    const ATTR_DUP_ORD = 'data-ag-vtabs-dup-ord';
+    const ATTR_NATIVE_ICON_HIDDEN = 'data-ag-vtabs-native-icon-hidden';
+    const ATTR_RUNNING = 'data-ag-vtabs-running';
+    const ATTR_CTX_OPEN = 'data-ag-vtabs-ctx-open';
+    // 色条档位：plugin（子代理/插件类）6 档冷暖棱镜，其余 6 类维持 4 档
+    const TONE_SLOTS = 6;
+    const BASE_TONE_SLOTS = 4;
 
     const NO_TR_ATTRS = [
       ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
       ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '1'],
+      ['data-agi18n-ignore', 'true'],
     ];
 
+    // 42 个打标属性统一由短后缀生成（避免 42 份 'data-ag-vtabs-' 长前缀重复字面量）
     const ALL_MARK_ATTRS = [
-      'data-ag-vtabs-host', 'data-ag-vtabs-body', 'data-ag-vtabs-body-slot',
-      'data-ag-vtabs-strip', 'data-ag-vtabs-strip-slot', 'data-ag-vtabs-strip-wrap',
-      'data-ag-vtabs-list', 'data-ag-vtabs-wrap', 'data-ag-vtabs-actions',
-      'data-ag-vtabs-tab', 'data-ag-vtabs-close', ATTR_ACTION, ATTR_PINNED,
-      ATTR_CLOSE_WRAP, ATTR_CLOSE_READY, 'data-ag-vtabs-label',
-      'data-ag-vtabs-meta', 'data-ag-vtabs-icon', 'data-ag-vtabs-no-icon',
-      'data-ag-vtabs-title', 'data-ag-vtabs-flat', 'data-ag-vtabs-collapsed',
-      'data-ag-vtabs-auto-collapsed', 'data-ag-vtabs-dock-yield', ATTR_HOVER_EXPANDED,
-      'data-ag-vtabs-hole', 'data-ag-vtabs-dragging', 'data-ag-vtabs-cat',
-      'data-ag-vtabs-tone', 'data-ag-vtabs-ord', 'data-ag-vtabs-active',
-      'data-ag-vtabs-gliding', 'data-ag-vtabs-caustic', 'data-ag-vtabs-ready',
-      'data-ag-vtabs-top-inset', ATTR_TOP_CLUSTER, ATTR_TOP_CLUSTER_ROW,
-    ];
+      'host', 'body', 'body-slot', 'strip', 'strip-slot', 'strip-wrap', 'list', 'wrap', 'actions',
+      'tab', 'close', 'action', 'pinned', 'close-wrap', 'close-ready', 'label', 'meta', 'icon', 'no-icon',
+      'title', 'flat', 'collapsed', 'auto-collapsed', 'dock-yield', 'hover-expanded', 'hole', 'dragging',
+      'cat', 'tone', 'ord', 'active', 'gliding', 'caustic', 'ready', 'top-inset', 'top-cluster',
+      'top-cluster-row', 'role', 'dup-ord', 'native-icon-hidden', 'running', 'ctx-open',
+    ].map((suffix) => `data-ag-vtabs-${suffix}`);
 
     const VTABS_SWEEP_SEL = ALL_MARK_ATTRS.map((a) => `[${a}]`).join(', ');
-    const OWNED_NODE_SEL = '.ag-cs-vtabs-head, .ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn, .ag-cs-vtabs-sash, .ag-cs-vtabs-glide-bar, .ag-cs-vtabs-ord';
-    const OWNED_CLOSEST_SEL = '[data-ag-owned="1"], .ag-cs-vtabs-head, .ag-cs-vtabs-sash, .ag-cs-vtabs-glide-bar, .ag-cs-vtabs-ord';
+    const OWNED_NODE_SEL = '.ag-cs-vtabs-head, .ag-cs-vtabs-toggle, .ag-cs-vtabs-sash, .ag-cs-vtabs-glide-bar, .ag-cs-vtabs-ord, .ag-cs-vtabs-sem-icon, .ag-cs-vtabs-dup-badge, .ag-cs-vtabs-ctx-menu';
+    const OWNED_CLOSEST_SEL = `[data-ag-owned="1"], ${OWNED_NODE_SEL}`;
 
     const MAIN_MO_ATTRS = [
       'class', 'hidden', 'style', 'title', 'id', 'aria-label', 'aria-pressed', 'data-testid', 'data-tab-id',
@@ -78,6 +82,8 @@
       'data-ag-cs-side-panel-vertical-tabs', 'data-ag-dock-sheet-yield', 'data-ag-cs-resizing',
       'data-ag-cs-motion', 'data-ag-cs-ignore-rm', 'data-ag-cs-perf-mode', 'data-ag-cs-win-blur',
       'data-ag-cs-lang', 'lang',
+      // 子代理运行态属性：宿主直接改 data-status / data-running / data-busy / aria-busy 时自动触发同步（data-state 已在白名单）
+      'data-status', 'data-running', 'data-busy', 'aria-busy',
     ];
 
     const ROOT_MO_ATTRS = [
@@ -108,16 +114,30 @@
     const CAT_PLUGIN_RE = /subagent|verifier|worker|swarm|plugin|extension|\bmcp\b|子代理|插件/i;
     const CAT_PLUGIN_ICON_RE = /puzzle|plug|\bbot\b|\bcpu\b|blocks|spark/i;
 
+    // 折叠态同类子代理标签语义角色（按标题/文本关键词分流 4 类极简线性图标）
+    // tabId 仅认「子代理 ID 前缀形态」（subagent_convo__* / subagent-* / swarm-* 开头），
+    // 绝不因普通文件名 file-worker-ts、agent-runner.js、my-worker.ts 含 worker/agent 就误判为子代理。
+    // 刻意不含宽泛的 worker[-_] 前缀：worker-utils.ts / worker-service 类非子代理 ID 绝不能被误杀。
+    const SUBAGENT_TAB_ID_RE = /^(?:subagent_convo__|subagent[-_]|swarm[-_])/i;
+    // 普通代码/文档扩展名 SSOT：vtabs-dom-actions.js 与 vtabs-fiber.js 复用同一正则，禁止各自复制
+    const PLAIN_FILE_EXT_RE = /\.(?:[cm]?[jt]sx?|css|scss|less|json|md|html?|py|cs|rs|go|java|swift|sh|ya?ml|toml|txt|xml|svg)(?:\b|$)/i;
+    const ROLE_DIRECTOR_RE = /director|fe[-_]|design|\bui\b|visual|前端|视觉/i;
+    const ROLE_AUDIT_RE = /review|audit|critic|verify|check|审|检|核/i;
+    const ROLE_ENG_RE = /\beng\b|eng[-_]|code|dev|fix|build|worker|impl|工程|开发/i;
+    const SEM_ICON_ROLES = ['director', 'audit', 'eng', 'agent'];
+
     const VTABS_I18N = {
-      'zh-CN': { collapse: '折叠纵向标签栏', expand: '展开纵向标签栏', hoverExpandOn: '关闭悬停自动展开', hoverExpandOff: '开启悬停自动展开' },
-      'zh-TW': { collapse: '折疊縱向分頁欄', expand: '展開縱向分頁欄', hoverExpandOn: '關閉懸停自動展開', hoverExpandOff: '開啟懸停自動展開' },
-      en: { collapse: 'Collapse vertical tabs', expand: 'Expand vertical tabs', hoverExpandOn: 'Disable hover auto-expand', hoverExpandOff: 'Enable hover auto-expand' },
-      ja: { collapse: '縦タブバーを折りたたむ', expand: '縦タブバーを展開', hoverExpandOn: 'ホバー自動展開をオフ', hoverExpandOff: 'ホバー自動展開をオン' },
-      ko: { collapse: '세로 탭 접기', expand: '세로 탭 펼치기', hoverExpandOn: '호버 자동 펼치기 끄기', hoverExpandOff: '호버 자동 펼치기 켜기' },
-      es: { collapse: 'Contraer pestañas verticales', expand: 'Expandir pestañas verticales', hoverExpandOn: 'Desactivar expansión automática al pasar el cursor', hoverExpandOff: 'Activar expansión automática al pasar el cursor' },
-      fr: { collapse: 'Replier les onglets verticaux', expand: 'Déplier les onglets verticaux', hoverExpandOn: 'Désactiver le dépliage automatique au survol', hoverExpandOff: 'Activer le dépliage automatique au survol' },
-      de: { collapse: 'Vertikale Tabs einklappen', expand: 'Vertikale Tabs ausklappen', hoverExpandOn: 'Automatisches Aufklappen bei Mauskontakt deaktivieren', hoverExpandOff: 'Automatisches Aufklappen bei Mauskontakt aktivieren' },
-      tr: { collapse: 'Dikey sekmeleri daralt', expand: 'Dikey sekmeleri genişlet', hoverExpandOn: 'Üzerine gelince otomatik genişletmeyi kapat', hoverExpandOff: 'Üzerine gelince otomatik genişletmeyi aç' },
+      'zh-CN': { collapse: '折叠纵向标签栏', expand: '展开纵向标签栏', hoverAutoExpand: '悬停窄栏时自动展开' },
+      'zh-TW': { collapse: '折疊縱向分頁欄', expand: '展開縱向分頁欄', hoverAutoExpand: '懸停窄欄時自動展開' },
+      en: { collapse: 'Collapse vertical tabs', expand: 'Expand vertical tabs', hoverAutoExpand: 'Auto-expand on hover' },
+      ja: { collapse: '縦タブバーを折りたたむ', expand: '縦タブバーを展開', hoverAutoExpand: 'ホバー時に自動展開' },
+      ko: { collapse: '세로 탭 접기', expand: '세로 탭 펼치기', hoverAutoExpand: '호버 시 자동 확장' },
+      es: { collapse: 'Contraer pestañas verticales', expand: 'Expandir pestañas verticales', hoverAutoExpand: 'Expandir automáticamente al pasar el cursor' },
+      fr: { collapse: 'Replier les onglets verticaux', expand: 'Déplier les onglets verticaux', hoverAutoExpand: 'Déplier automatiquement au survol' },
+      de: { collapse: 'Vertikale Tabs einklappen', expand: 'Vertikale Tabs ausklappen', hoverAutoExpand: 'Bei Mauszeiger automatisch ausklappen' },
+      tr: { collapse: 'Dikey sekmeleri daralt', expand: 'Dikey sekmeleri genişlet', hoverAutoExpand: 'Üzerine gelince otomatik genişlet' },
+      vi: { collapse: 'Thu gọn tab dọc', expand: 'Mở rộng tab dọc', hoverAutoExpand: 'Tự mở rộng khi di chuột' },
+      'pt-BR': { collapse: 'Recolher abas verticais', expand: 'Expandir abas verticais', hoverAutoExpand: 'Expandir automaticamente ao passar o cursor' },
     };
 
     const safe = (fn) => { try { return fn(); } catch { return undefined; } };
@@ -180,6 +200,11 @@
       return el;
     }
 
+    // 归属节点构造收口：markOwned(doc.createElement(tag), isButton) 样板全仓 12 处复用
+    function ownedEl(doc, tag, isButton = false) {
+      return markOwned(doc.createElement(tag), isButton);
+    }
+
     function removeEl(el) {
       if (!el) return;
       if (isFn(el.remove)) safe(() => el.remove());
@@ -205,6 +230,8 @@
       if (low === 'fr' || low.startsWith('fr-') || low === 'french') return 'fr';
       if (low === 'de' || low.startsWith('de-') || low === 'german') return 'de';
       if (low === 'tr' || low.startsWith('tr-') || low === 'turkish' || low === 'turkce' || low === 'türkçe') return 'tr';
+      if (low === 'vi' || low.startsWith('vi-') || low === 'vietnamese' || low === 'tiếng việt' || low === 'tieng viet') return 'vi';
+      if (low === 'pt' || low.startsWith('pt-') || low === 'portuguese' || low === 'português' || low === 'portugues') return 'pt-BR';
       return 'en';
     }
 
@@ -224,32 +251,25 @@
       return Boolean(safe(() => (win?.matchMedia || G.matchMedia)?.('(prefers-reduced-motion: reduce)')?.matches));
     }
 
-    function resolveToggleLabels(lang, win) {
+    function resolveToggleLabels(lang) {
       const pack = VTABS_I18N[lang] || VTABS_I18N.en;
-      const res = {
-        collapse: pack.collapse,
-        expand: pack.expand,
-        hoverExpandOn: pack.hoverExpandOn,
-        hoverExpandOff: pack.hoverExpandOff,
-      };
-      const extBeta4 = win?.__agPrismI18nExtBeta4 || G.__agPrismI18nExtBeta4;
-      if (isFn(extBeta4?.getStrings)) {
-        const ext = safe(() => extBeta4.getStrings(lang));
-        if (ext && typeof ext.sidePanelVtabsCollapse === 'string' && ext.sidePanelVtabsCollapse && typeof ext.sidePanelVtabsExpand === 'string' && ext.sidePanelVtabsExpand) {
-          res.collapse = ext.sidePanelVtabsCollapse;
-          res.expand = ext.sidePanelVtabsExpand;
-          return res;
-        }
-      }
-      const locales = win?.__agCsLocales || G.__agCsLocales;
-      if (isFn(locales?.getUiStrings)) {
-        const ui = safe(() => locales.getUiStrings(lang));
-        if (ui && typeof ui.sidePanelVtabsCollapse === 'string' && ui.sidePanelVtabsCollapse && typeof ui.sidePanelVtabsExpand === 'string' && ui.sidePanelVtabsExpand) {
-          res.collapse = ui.sidePanelVtabsCollapse;
-          res.expand = ui.sidePanelVtabsExpand;
-        }
-      }
-      return res;
+      return { collapse: pack.collapse, expand: pack.expand, hoverAutoExpand: pack.hoverAutoExpand };
+    }
+
+    // 统一轻量 SVG 构造辅助（100% createElementNS，0 innerHTML）
+    function svgEl(doc, tag, attrs) {
+      const n = doc.createElementNS(SVG_NS, tag);
+      if (attrs) for (const k of Object.keys(attrs)) sa(n, k, attrs[k]);
+      return n;
+    }
+
+    function svgRoot(doc, size) {
+      const s = String(size || 15);
+      const svg = svgEl(doc, 'svg', {
+        width: s, height: s, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+        'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+      });
+      return svg;
     }
 
     function getOwnDomBus(win) {
@@ -558,6 +578,7 @@
         STORAGE_COLLAPSED_KEY, STORAGE_WIDTH_KEY, STORAGE_HOVER_EXPAND_KEY, STYLE_ID, NARROW_WIDTH_PX, EXPANDED_WIDTH_PX,
         COLLAPSED_WIDTH_PX, MIN_EXPANDED_WIDTH_PX, MAX_EXPANDED_WIDTH_PX, SNAP_COLLAPSE_WIDTH_PX,
         ALL_MARK_ATTRS, VTABS_I18N, normalizeLang, createSidePanelVerticalTabsController: createCtlFn,
+        SEM_ICON_ROLES, TONE_SLOTS, BASE_TONE_SLOTS, ATTR_ROLE, ATTR_DUP_ORD, ATTR_NATIVE_ICON_HIDDEN, ATTR_RUNNING, ATTR_CTX_OPEN,
         sync, destroy, getState,
         setCollapsed: (v) => (singletonCtl ? singletonCtl.setCollapsed(v) : getState()),
         toggleCollapsed: () => (singletonCtl ? singletonCtl.toggleCollapsed() : getState()),
@@ -578,6 +599,8 @@
       TOP_INSET_CLUSTER_SEL,
       TOP_INSET_CSS_VALUE, TOP_INSET_STACKED_CSS_VALUE, TOP_INSET_STACKED_MIN_PX, TOP_INSET_STACKED_MAX_PX,
       ATTR_ACTION, ATTR_PINNED, ATTR_HOVER_EXPANDED, ATTR_CLOSE_WRAP, ATTR_CLOSE_READY, ATTR_TOP_CLUSTER, ATTR_TOP_CLUSTER_ROW,
+      ATTR_ROLE, ATTR_DUP_ORD, ATTR_NATIVE_ICON_HIDDEN, ATTR_RUNNING, ATTR_CTX_OPEN, TONE_SLOTS, BASE_TONE_SLOTS, SEM_ICON_ROLES,
+      SUBAGENT_TAB_ID_RE, PLAIN_FILE_EXT_RE, ROLE_DIRECTOR_RE, ROLE_AUDIT_RE, ROLE_ENG_RE,
       NO_TR_ATTRS, ALL_MARK_ATTRS, VTABS_SWEEP_SEL,
       OWNED_NODE_SEL, OWNED_CLOSEST_SEL, MAIN_MO_ATTRS, ROOT_MO_ATTRS, CLOSE_HINT_RE,
       UNPIN_HINT_RE, PIN_HINT_RE, NON_CLOSE_BTN_RE, CLOSE_GLYPH_RE, ACTION_TID_RE, LABEL_HINT_RE, META_HINT_RE,
@@ -588,6 +611,7 @@
       getCssVar, setCssVar, removeCssVar, parseStoredWidth, computeMaxExpandedWidth, markOwned,
       removeEl, normalizeLang, isPerfBlurFreezeMode, isReducedMotionActive, resolveToggleLabels,
       getOwnDomBus, createObserverAndEventManager, createVtabsEnvRuntime, createVtabsSingletonFacade,
+      svgEl, svgRoot, ownedEl,
     });
   }
 

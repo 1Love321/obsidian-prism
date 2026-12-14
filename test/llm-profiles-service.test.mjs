@@ -2457,3 +2457,51 @@ test('inferProtocol via saveProfile handles trailing DNS root dot and rejects su
   assert.equal(profiles.find((p) => p.id === 'gem-oai-dot')?.protocol, 'openai-compat');
   assert.equal(profiles.find((p) => p.id === 'spoof-host')?.protocol, 'openai-compat');
 });
+
+test('Issue #347: LlmProfilesService preserves custom routes without /v1 and probes bare-origin /models with 404 /v1/models fallback', async (t) => {
+  const dir = mkTmp('prism-llm-347-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const svc = createLlmProfilesService({
+    configDir: dir,
+    dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }],
+  });
+
+  const sBare = svc.saveProfile({ id: 'bare', name: 'Bare', baseUrl: 'https://relay.example.com/', apiKey: 'sk-bare-123456' });
+  const sV3 = svc.saveProfile({ id: 'v3', name: 'V3', baseUrl: 'https://relay.example.com/api/v3/', apiKey: 'sk-v3-123456' });
+  const sAnthV3 = svc.saveProfile({ id: 'ant-v3', name: 'AnthV3', protocol: 'anthropic', baseUrl: 'https://anth.example.com/api/v3/', apiKey: 'sk-ant-123456' });
+  assert.equal(sBare.profile.baseUrl, 'https://relay.example.com');
+  assert.equal(sV3.profile.baseUrl, 'https://relay.example.com/api/v3');
+  assert.equal(sAnthV3.profile.baseUrl, 'https://anth.example.com/api/v3');
+
+  const hitUrls = [];
+  const fetchImpl = async (url) => {
+    hitUrls.push(url);
+    if (url === 'https://relay.example.com/models') {
+      return { ok: false, status: 404, text: async () => 'not found' };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ data: [{ id: 'm-ok' }] }),
+    };
+  };
+
+  const rV3 = await svc.fetchModels('v3', { fetchImpl });
+  assert.equal(rV3.ok, true);
+  assert.equal(rV3.endpoint, 'https://relay.example.com/api/v3/models');
+
+  const rAnthV3 = await svc.fetchModels('ant-v3', { fetchImpl });
+  assert.equal(rAnthV3.ok, true);
+  assert.equal(rAnthV3.endpoint, 'https://anth.example.com/api/v3/models');
+
+  const rBare = await svc.fetchModels('bare', { fetchImpl });
+  assert.equal(rBare.ok, true);
+  assert.equal(rBare.endpoint, 'https://relay.example.com/v1/models');
+  assert.equal(svc.loadStore().profiles.find((p) => p.id === 'bare')?.baseUrl, 'https://relay.example.com');
+  assert.deepEqual(hitUrls, [
+    'https://relay.example.com/api/v3/models',
+    'https://anth.example.com/api/v3/models',
+    'https://relay.example.com/models',
+    'https://relay.example.com/v1/models',
+  ]);
+});

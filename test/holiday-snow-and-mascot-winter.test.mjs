@@ -575,10 +575,12 @@ test('W1/W3: tightened isSnowRafCallback and overlay unmount / pane-isolation sa
 
 test('W1/W3: ui-runtime wires composer="off" & motion="off" SnowEnhancer, domBus busy signal, IME compositionend & interaction marks', () => {
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const scSrc = fs.readFileSync(path.join(ROOT, 'smooth-caret.js'), 'utf8');
   assert.ok(uiSrc.includes('if (destroyed) return cur && (dstr(cur), delete W.__agPrismSnowEnhancer);'));
   assert.ok(uiSrc.includes('getDomBus: () => getDomBus()'));
   assert.ok(uiSrc.includes("if ((type === 'input' || type === 'compositionend') && cl(tg, S_IB)) queueMascotUserType(ev, tg);"));
-  assert.ok(uiSrc.includes('triggerTypingShed'));
+  assert.ok(uiSrc.includes('createTypingShedBridge'));
+  assert.ok(scSrc.includes('triggerTypingShed'));
   assert.ok(uiSrc.includes('markInteraction'));
 });
 
@@ -705,4 +707,90 @@ test('W2: Ch10 mascot channel compiles mascot-winter-decor.js and tears down cle
   vm.runInNewContext(expr, sandbox);
   assert.equal(typeof sandbox.__agPrismMascotWinterDecor?.buildWinterLayers, 'function');
   assert.equal(typeof sandbox.__agDualMascotRig?.buildClipLayers, 'function');
+});
+
+test('holiday-snow-enhancer invalidates cached overlay rect when layout container resizes and disconnects on destroy', () => {
+  const snowEnh = require(path.join(ROOT, 'src', 'runtime', 'holiday-snow-enhancer.js'));
+  const { doc, html, body, makeNode } = createMiniDom();
+  const sidebarPane = makeNode('div');
+  const sidebarSplit = makeNode('div');
+  sidebarSplit.setAttribute('data-testid', 'sidebar-split');
+  sidebarSplit.appendChild(sidebarPane);
+  const tilingPane = makeNode('div');
+  tilingPane.setAttribute('data-tiling-pane', '1');
+  const shell = makeNode('div');
+  shell.id = 'antigravity.agentSidePanelInputBox';
+  const snowEl = makeNode('div');
+  snowEl.setAttribute('data-testid', 'holiday-snow-overlay');
+  shell.appendChild(snowEl);
+  tilingPane.appendChild(shell);
+  body.appendChild(sidebarSplit);
+  body.appendChild(tilingPane);
+
+  let curLeft = 260, gbrCalls = 0, roDisconnected = 0;
+  const roObserved = new Set();
+  let roCb = null;
+  snowEl.getBoundingClientRect = () => { gbrCalls++; return { left: curLeft, top: 700, width: 420, height: 124 }; };
+  snowEl.closest = (sel) => (sel.includes('data-tiling-pane') ? tilingPane : null);
+  const origQsa = doc.querySelectorAll;
+  doc.querySelectorAll = (sel) => (sel.includes('sidebar-split') ? [sidebarPane] : origQsa(sel));
+
+  const win = {
+    document: doc, innerHeight: 1000, devicePixelRatio: 1,
+    performance: { now: () => 5000 },
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    setTimeout: () => 1, clearTimeout() {},
+    addEventListener() {}, removeEventListener() {},
+    ResizeObserver: class {
+      constructor(cb) { roCb = cb; }
+      observe(el) { roObserved.add(el); }
+      unobserve(el) { roObserved.delete(el); }
+      disconnect() { roDisconnected++; roObserved.clear(); }
+    },
+  };
+
+  const ctl = snowEnh.mountHolidaySnowEnhancer({ root: win, doc, getDomBus: () => null });
+  assert.equal(roObserved.has(snowEl) && roObserved.has(sidebarPane) && roObserved.has(tilingPane) && roObserved.has(shell), true);
+  assert.equal(snowEl.getBoundingClientRect().left, 260);
+  assert.equal(snowEl.getBoundingClientRect().left, 260);
+  assert.equal(gbrCalls, 1, 'Cached overlay rect must avoid repeat reads');
+
+  curLeft = 120;
+  roCb([{ target: sidebarPane }]);
+  assert.equal(snowEl.getBoundingClientRect().left, 120, 'Layout container ResizeObserver must bump ep and invalidate cached overlay rect');
+  assert.equal(gbrCalls, 2);
+
+  ctl.destroy();
+  assert.equal(roDisconnected, 1);
+  assert.equal(roObserved.size, 0);
+});
+
+test('Issue #348: composer="on" holiday snow ridge uses flush integer 4px GPU alignment (no 5.5px corner/top double-edge overshoot)', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const cssFlatten = require(path.join(ROOT, 'src', 'compiler', 'css-flatten.cjs'));
+  const cssPack = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
+  const flat = cssPack.minifyCss(cssFlatten.flattenNestedCss(cssPack.minifyCss(css)));
+
+  // Legacy 5.5px downward overshoot exposed the outer .surface-composer-card top border & corners above the snow ridge
+  assert.equal(flat.includes('translateY(5.5px)'), false, 'style.css must remove legacy 5.5px downward overshoot on snow canvas & ridge hit');
+
+  // Exact integer 4px GPU offset lands y_canvas=96 ([96,97] at top:-101px) flush at [-1px,0px] right atop the [0,1px] card top edge
+  assert.ok(
+    flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"]>canvas{contain:strict;transform:translateY(4px) translateZ(0)!important}'),
+    'composer="on" snow canvas must use exact integer translateY(4px) translateZ(0)'
+  );
+  assert.ok(
+    flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"] [data-testid="holiday-snow-ridge-hit"]{transform:translateY(4px)!important}'),
+    'composer="on" snow ridge hit target must stay synchronized at translateY(4px)'
+  );
+  // composer="off" keeps native Onyx outer-frame alignment with zero translateY
+  assert.ok(
+    flat.includes('html[data-ag-cs-style][data-ag-cs-composer="off"] [data-testid="holiday-snow-overlay"]>canvas{contain:strict;transform:translateZ(0)}'),
+    'composer="off" snow canvas must keep translateZ(0) without translateY'
+  );
+  // All three corner styles (sharp/balanced/soft) & dark/light frost clipping stay intact
+  assert.ok(flat.includes('[data-ag-cs-corners="sharp"]') && flat.includes('--ag-cs-r-lg:6px'));
+  assert.ok(flat.includes('[data-ag-cs-corners="balanced"]') && flat.includes('--ag-cs-r-lg:10px'));
+  assert.ok(flat.includes('[data-ag-cs-corners="soft"]') && flat.includes('--ag-cs-r-lg:14px'));
+  assert.ok(flat.includes('html[data-ag-cs-style][data-ag-cs-theme="light"] .surface-composer-card>[data-testid="holiday-frost-overlay"]{opacity:1!important;filter:contrast(1.12) saturate(1.1)}'));
 });

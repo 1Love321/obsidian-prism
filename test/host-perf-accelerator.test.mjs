@@ -457,12 +457,15 @@ test('style.css & migrated channels (Ch1/Ch5/Ch9/Ch12) maintain reduced budgets 
   assert.ok(styleCss.includes('.ag-cs-home-stat[data-skeleton] .ag-cs-home-stat-value{'), 'w6-css-turbo-perf locked skeleton pulse rule must remain in style.css');
 
   const homeStudioText = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
+  const homeStudioModelsChartText = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   assert.ok(Buffer.byteLength(homeStudioText, 'utf8') <= 63268);
-  assert.ok(homeStudioText.includes('.ag-cs-home-stats{'));
+  assert.ok((homeStudioText + '\n' + homeStudioModelsChartText).includes('.ag-cs-home-stats{'));
 
   const settingsPanelText = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-  assert.ok(Buffer.byteLength(settingsPanelText, 'utf8') <= 187138);
-  assert.ok(settingsPanelText.includes('.ag-cs-update-badge{'));
+  assert.ok(Buffer.byteLength(settingsPanelText, 'utf8') <= 8192);
+  assert.equal(settingsPanelText.includes('.ag-cs-update-badge{'), false);
+  assert.ok(settingsPanelText.includes('ag-prism-settings-bridge-css'));
+  assert.ok(settingsPanelText.includes('ag-prism-open-dock'));
 
   const thoughtText = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
   assert.ok(Buffer.byteLength(thoughtText, 'utf8') <= 172032);
@@ -709,4 +712,169 @@ test('Ch26 handles node remove/re-insert observedSet lifecycle, destroy->sync re
   assert.equal(reusableSpin.getAttribute('data-ag-hp-offscreen'), '1');
 
   ctrl.destroy();
+});
+
+test('Optimization 3: viewMo coalesces burst mutations per frame via rAF (and 16ms fallback) and cancels pending work on destroy/detach', () => {
+  const { doc, html, body, makeEl, MockIntersectionObserver, MockMutationObserver, observerRecords } = createMockHostDom();
+  const rafs = new Map();
+  let nextRafId = 1;
+  const cancelledRafs = [];
+  let qsaConvCalls = 0;
+  const origQsa = doc.querySelector.bind(doc);
+  doc.querySelector = (sel) => {
+    if (sel === '[data-testid="conversation-view"]') qsaConvCalls += 1;
+    return origQsa(sel);
+  };
+
+  const win = {
+    document: doc,
+    IntersectionObserver: MockIntersectionObserver,
+    MutationObserver: MockMutationObserver,
+    requestAnimationFrame: (fn) => { const id = nextRafId++; rafs.set(id, fn); return id; },
+    cancelAnimationFrame: (id) => { cancelledRafs.push(id); rafs.delete(id); },
+    setTimeout,
+    clearTimeout,
+  };
+
+  const convView = makeEl('div');
+  convView.setAttribute('data-testid', 'conversation-view');
+  for (let i = 0; i < 4; i += 1) {
+    const t = makeEl('div');
+    t.setAttribute('data-turn-idx', String(i));
+    convView.appendChild(t);
+  }
+  body.appendChild(convView);
+  html.setAttribute('data-ag-cs-stream-active', '1');
+
+  const ctrl = hostPerf.mountHostPerfAccelerator({ doc, root: win, config: cdp.DEFAULT_CONFIG });
+  const viewMo = observerRecords.moInstances.find((m) => m.target === convView);
+  assert.ok(viewMo, 'viewMo must observe streaming turn container');
+
+  // Append a new streaming turn and trigger 20 synchronous viewMo bursts in 1 frame
+  const newTurn = makeEl('div');
+  newTurn.setAttribute('data-turn-idx', '4');
+  convView.appendChild(newTurn);
+
+  qsaConvCalls = 0;
+  for (let i = 0; i < 20; i += 1) viewMo.trigger([{ type: 'childList', target: convView }]);
+  assert.equal(qsaConvCalls, 0, 'Burst viewMo mutations must not scan turns synchronously');
+  assert.equal(rafs.size, 1, '20 burst viewMo callbacks must coalesce into 1 rAF');
+
+  // Flush the single queued rAF -> runs turn scan ONCE and updates history turns
+  for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(); }
+  assert.equal(qsaConvCalls, 1, 'Coalesced rAF must scan turn container once');
+  assert.equal(ctrl.getStatus().histTurnsCount, 3, 'Offloaded history turn count must reflect new turn after rAF');
+
+  // Queue another viewMo burst then destroy() -> pending rAF is canceled cleanly & 0 post-destroy scans run
+  viewMo.trigger([{ type: 'childList', target: convView }]);
+  assert.equal(rafs.size, 1);
+  ctrl.destroy();
+  assert.equal(rafs.size, 0, 'destroy() must cancel pending viewMo rAF');
+  assert.equal(cancelledRafs.length, 1);
+
+  // Fallback without requestAnimationFrame uses setTimeout(..., 16) and cancels cleanly on destroy
+  const timers = new Map();
+  let nextTid = 1;
+  const clearedTimers = [];
+  const winNoRaf = {
+    document: doc,
+    IntersectionObserver: MockIntersectionObserver,
+    MutationObserver: MockMutationObserver,
+    setTimeout: (fn, ms) => { const id = nextTid++; timers.set(id, { fn, ms }); return id; },
+    clearTimeout: (id) => { clearedTimers.push(id); timers.delete(id); },
+  };
+  const ctrl2 = hostPerf.mountHostPerfAccelerator({ doc, root: winNoRaf, config: cdp.DEFAULT_CONFIG });
+  const viewMo2 = observerRecords.moInstances.at(-1);
+  viewMo2.trigger([]);
+  viewMo2.trigger([]);
+  assert.equal(timers.size, 1, 'Without rAF, burst viewMo must coalesce onto 1 fallback timer');
+  assert.equal([...timers.values()][0].ms, 16);
+  ctrl2.destroy();
+  assert.equal(timers.size, 0, 'destroy() must clear fallback viewMo timer');
+  assert.ok(clearedTimers.length >= 1);
+});
+
+test('Wave 4 Slice 4-A: host-perf fast-paths connected lastTurnContainer & tracks data-ag-hp-hidden across all perf modes when doc.hidden=true', () => {
+  const { doc, html, body, makeEl, MockIntersectionObserver, MockMutationObserver } = createMockHostDom();
+  const docListeners = new Map();
+  doc.hidden = false;
+  doc.addEventListener = (t, fn) => { if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); };
+  doc.removeEventListener = (t, fn) => { const a = docListeners.get(t); if (a) docListeners.set(t, a.filter((f) => f !== fn)); };
+  doc.dispatchEvent = (ev) => { for (const fn of [...(docListeners.get(ev.type) || [])]) fn(ev); };
+
+  let busHandler = null;
+  let convQueries = 0;
+  const origQs = doc.querySelector.bind(doc);
+  doc.querySelector = (sel) => {
+    if (sel === '[data-testid="conversation-view"]') convQueries += 1;
+    return origQs(sel);
+  };
+
+  const winListeners = new Map();
+  const win = {
+    document: doc,
+    IntersectionObserver: MockIntersectionObserver,
+    MutationObserver: MockMutationObserver,
+    setTimeout,
+    clearTimeout,
+    addEventListener(t, fn) { if (!winListeners.has(t)) winListeners.set(t, []); winListeners.get(t).push(fn); },
+    removeEventListener(t, fn) { const a = winListeners.get(t); if (a) winListeners.set(t, a.filter((f) => f !== fn)); },
+    dispatchEvent(ev) { for (const fn of [...(winListeners.get(ev.type) || [])]) fn(ev); },
+    __agPrismDomBus: {
+      subscribe(_id, cb) { busHandler = cb; return () => { busHandler = null; }; },
+    },
+  };
+
+  const convView = makeEl('section');
+  convView.setAttribute('data-testid', 'conversation-view');
+  const vp = makeEl('div');
+  vp.setAttribute('data-testid', 'autoscroll-viewport');
+  const turnsInner = makeEl('div');
+  for (let i = 0; i < 4; i++) {
+    const m = makeEl('div');
+    m.setAttribute('data-testid', 'assistant-message');
+    turnsInner.appendChild(m);
+  }
+  vp.appendChild(turnsInner);
+  convView.appendChild(vp);
+  body.appendChild(convView);
+
+  const ctrl = hostPerf.mountHostPerfAccelerator({ doc, root: win, config: { hostPerf: 'on', performanceMode: 'balanced' } });
+  try {
+    // Verify HOST_PERF_CSS includes hidden animation pause rule while preserving balanced/quality foreground visuals
+    assert.ok(hostPerf.HOST_PERF_CSS.includes('html[data-ag-cs-host-perf="1"][data-ag-hp-hidden="1"] :is('));
+    assert.equal(html.getAttribute('data-ag-hp-hidden'), null);
+
+    // Unfocused window while visible in balanced mode MUST NOT set data-ag-hp-hidden or data-ag-hp-blur
+    win.dispatchEvent({ type: 'blur' });
+    assert.equal(html.getAttribute('data-ag-hp-hidden'), null, 'Visible unfocused window must keep 300Hz animations');
+    assert.equal(html.getAttribute('data-ag-hp-blur'), null, 'Balanced mode must keep visible unfocused animations');
+
+    // Minimized / doc.hidden === true sets data-ag-hp-hidden="1" across ALL perf modes (balanced, quality, performance)
+    for (const mode of ['balanced', 'quality', 'performance']) {
+      ctrl.sync({ hostPerf: 'on', performanceMode: mode });
+      doc.hidden = true;
+      doc.dispatchEvent({ type: 'visibilitychange' });
+      assert.equal(html.getAttribute('data-ag-hp-hidden'), '1', `doc.hidden=true must set data-ag-hp-hidden in ${mode} mode`);
+      doc.hidden = false;
+      doc.dispatchEvent({ type: 'visibilitychange' });
+      assert.equal(html.getAttribute('data-ag-hp-hidden'), null, `doc.hidden=false must clear data-ag-hp-hidden in ${mode} mode`);
+    }
+
+    // Fast-path handleDomBusRecords reads elChildren(lastTurnContainer) without re-querying conversation-view or wrapper search
+    convQueries = 0;
+    const extraTurn = makeEl('div');
+    extraTurn.setAttribute('data-testid', 'assistant-message');
+    turnsInner.appendChild(extraTurn);
+    busHandler([{ type: 'childList', target: turnsInner, addedNodes: [extraTurn], removedNodes: [] }]);
+    assert.equal(convQueries, 0, 'Connected lastTurnContainer fast-path must skip full conversation-view wrapper search');
+
+    // destroy() clears data-ag-hp-hidden cleanly
+    doc.hidden = true;
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(html.getAttribute('data-ag-hp-hidden'), '1');
+  } finally {
+    ctrl.destroy();
+  }
+  assert.equal(html.getAttribute('data-ag-hp-hidden'), null, 'destroy() must remove data-ag-hp-hidden');
 });

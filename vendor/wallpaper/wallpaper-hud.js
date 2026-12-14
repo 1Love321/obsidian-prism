@@ -200,6 +200,7 @@
       const onU = () => stopDrag();
       dragCleanups.add(stopDrag);
       hEl.addEventListener('pointerdown', (ev) => {
+        if (ev && ev.button !== undefined && ev.button !== 0) return;
         if (ev.target?.closest?.('button')) return;
         const r = hudEl.getBoundingClientRect ? hudEl.getBoundingClientRect() : { left: 820, top: 640 };
         drag = true; ox = Number(ev.clientX) - r.left; oy = Number(ev.clientY) - r.top;
@@ -403,7 +404,7 @@
       });
 
       const bindPeek = (b) => {
-        const s = (ev) => { ev.preventDefault?.(); getC()?.setPeek?.(true); };
+        const s = (ev) => { if (ev && ev.button !== undefined && ev.button !== 0) return; ev.preventDefault?.(); getC()?.setPeek?.(true); };
         const e = () => getC()?.setPeek?.(false);
         b.addEventListener('pointerdown', s);
         for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, e);

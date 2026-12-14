@@ -17,7 +17,7 @@ const {
 
 const RESET_SNAPSHOTS = new Map();
 const SENSITIVE_KEY = /(?:key|token|secret|password|auth)/i;
-const isObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+export const isObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 
 export function assertExportAncestorsNoSymlink(targetDir, { platform = process.platform, fsImpl = fs } = {}) {
   const raw = String(targetDir || '');
@@ -49,7 +49,23 @@ export function assertExportAncestorsNoSymlink(targetDir, { platform = process.p
   }
 }
 
-export const validPreference = (key, value) => !SENSITIVE_KEY.test(key) && validateConfigEntry(key, value);
+export const validPreference = (key, value) => key !== 'compatSeeded' && !SENSITIVE_KEY.test(key) && validateConfigEntry(key, value);
+
+export function filterValidPreferencePatch(entries) {
+  const list = Array.isArray(entries) ? entries : (isObject(entries) ? Object.entries(entries) : []);
+  const patch = {};
+  const appliedKeys = [];
+  const rejectedKeys = [];
+  for (const [key, value] of list) {
+    if (!validPreference(key, value)) {
+      rejectedKeys.push(key);
+      continue;
+    }
+    patch[key] = value;
+    appliedKeys.push(key);
+  }
+  return { patch, appliedKeys, rejectedKeys };
+}
 
 export function getResetPreferenceKeys() {
   return Object.keys(CONFIG_SCHEMA).filter(
@@ -87,9 +103,12 @@ export async function resetPreferences(env, keys, resetWidth = false, hooks = {}
   const baseFeatures = isObject(current.features) ? { ...current.features } : {};
   if (resetWidth) delete baseFeatures.dockWidthPx;
   const hiddenSet = new Set(String(nextCfg.hiddenDockTabs || '').split(',').map((s) => s.trim()).filter(Boolean));
-  nextCfg.features = isFreshV2
-    ? { ...baseFeatures, wallpaper: !hiddenSet.has('wallpaper'), mascot: !hiddenSet.has('mascot'), ai: !hiddenSet.has('ai') }
-    : { ...baseFeatures, ai: !hiddenSet.has('ai'), wallpaper: !hiddenSet.has('wallpaper') };
+  nextCfg.features = {
+    ...baseFeatures,
+    wallpaper: !hiddenSet.has('wallpaper'),
+    mascot: !hiddenSet.has('mascot'),
+    ai: !hiddenSet.has('ai'),
+  };
   if (typeof writeConfig === 'function') writeConfig(env, nextCfg);
   const syncedCfg = typeof syncFeaturesAndAiAfterConfigWrite === 'function'
     ? await syncFeaturesAndAiAfterConfigWrite(env, nextCfg)
@@ -120,12 +139,7 @@ export async function importPreferences(env, payload, hooks = {}) {
   ) {
     return resetPreferences(env, entries.length === 55 ? entries.map(([k]) => k) : resetKeys, false, hooks);
   }
-  const patch = {}, appliedKeys = [], rejectedKeys = [];
-  for (const [key, value] of entries) {
-    if (!validPreference(key, value)) { rejectedKeys.push(key); continue; }
-    patch[key] = value;
-    appliedKeys.push(key);
-  }
+  const { patch, appliedKeys, rejectedKeys } = filterValidPreferencePatch(entries);
   if (!appliedKeys.length) return { ok: false, code: 'empty_config_patch', appliedKeys, rejectedKeys };
   const prevCfg = env.readConfig();
   const nextCfg = { ...prevCfg, ...reconcileConfigAliases(patch) };

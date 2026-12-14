@@ -231,13 +231,6 @@ function createHarness({ initialStorage = {}, quotaGroups = null, lang = 'zh-CN'
       },
     },
     {
-      id: 'gemini-argon',
-      name: 'Gemini Flash (Argon)',
-      models: ['gemini-3-flash'],
-      fiveHour: { remainingFraction: 0.55, resetAt: Date.now() + 42 * 60000 },
-      weekly: { available: false, remainingFraction: 0 },
-    },
-    {
       id: 'expired-pool',
       name: 'Other Pool',
       windows: {
@@ -349,7 +342,7 @@ test('Home Studio defaults to compact 520px view with 6 KPI cards + full 7-row h
 
     // Verify camp kinds, dual 5h + weekly tracks, graceful missing-weekly degradation, and expired-window reset
     const pools = h.home.querySelectorAll('.ag-cs-hs-pool');
-    assert.equal(pools.length, 4, 'all 4 live quota pools must render');
+    assert.equal(pools.length, 3, 'all 3 live quota pools must render');
 
     // Pool 0: gemini — both 5h (82%) & weekly (68%) healthy
     assert.equal(pools[0].getAttribute('data-quota-kind'), 'gemini');
@@ -368,17 +361,13 @@ test('Home Studio defaults to compact 520px view with 6 KPI cards + full 7-row h
     assert.equal(p1Tracks[0].getAttribute('data-warn'), '1', '28% 5h remaining must trigger data-warn="1"');
     assert.equal(p1Tracks[1].getAttribute('data-warn'), '2', '12% weekly remaining must trigger data-warn="2"');
 
-    // Pool 2: gemini-argon — weekly unavailable -> gracefully renders ONLY 5h track (zero fake weekly)
-    assert.equal(pools[2].getAttribute('data-quota-kind'), 'gemini-argon');
+    // Pool 2: other expired resetAt & unavailable weekly -> renders ONLY 5h track at 100% with no stale warning
+    assert.equal(pools[2].getAttribute('data-quota-kind'), 'other');
     const p2Tracks = pools[2].querySelectorAll('.ag-cs-hs-track');
     assert.equal(p2Tracks.length, 1, 'pool with unavailable weekly must gracefully render only the active 5h track');
     assert.equal(p2Tracks[0].getAttribute('data-win'), '5h');
-
-    // Pool 3: expired resetAt -> real-time recalculates to 100% with no stale warning
-    const p3Tracks = pools[3].querySelectorAll('.ag-cs-hs-track');
-    assert.equal(p3Tracks.length, 1);
-    assert.equal(p3Tracks[0].getAttribute('data-warn'), null, 'expired window must reset to 100% with no stale warning');
-    assert.equal(p3Tracks[0].querySelector('.ag-cs-hs-track-pct').textContent, '100%');
+    assert.equal(p2Tracks[0].getAttribute('data-warn'), null, 'expired window must reset to 100% with no stale warning');
+    assert.equal(p2Tracks[0].querySelector('.ag-cs-hs-track-pct').textContent, '100%');
 
     // Verify Inspect jumps to Quotas tab while keeping expanded mode
     const inspectBtn = h.home.querySelector('[data-ag-hs-inspect]');
@@ -527,13 +516,13 @@ test('CSS hygiene, narrow-viewport stacking, light theme rules, and Ch12 bundle 
   const css = homeExpand.EXPAND_CSS;
   assert.ok(css.includes('[data-quota-kind="gemini"]'), 'gemini camp color rule');
   assert.ok(css.includes('[data-quota-kind="claude"]'), 'claude camp color rule');
-  assert.ok(css.includes('[data-quota-kind="gemini-argon"]'), 'gemini-argon camp color rule');
+  assert.equal(css.includes('gemini-argon'), false, 'retired gemini-argon CSS rules must be removed');
   assert.ok(css.includes('[data-warn="1"]') && css.includes('[data-warn="2"]'), 'warning threshold rules');
   assert.ok(css.includes('max-width:680px') && css.includes('grid-template-columns:1fr'), 'narrow viewport graceful stack');
   assert.ok(css.includes('data-ag-cs-theme="light"'), 'light theme rules present');
   assert.ok(
     css.includes(':where(html[data-ag-cs-theme="light"],') &&
-      css.indexOf(':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool[data-quota-kind="gemini-argon"]') <
+      css.indexOf(':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light))') <
         css.indexOf('.ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-fill'),
     'light theme camp rules must use zero-specificity :where() and precede data-warn overrides so warn bars always win in light mode'
   );
@@ -671,6 +660,123 @@ test('Expanded right pane avoids <aside> SB_SEL prism cutoff, matches card hover
       rimCtl.teardown();
       if (prevRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = prevRaf;
       if (prevCaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = prevCaf;
+    }
+  } finally {
+    h.restore();
+  }
+});
+
+test('Issue #350 (Bug 3): Studio Home reserves 68px top clearance below floating top bar while preserving 72px crab bottom padding', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const cssFlatten = require(path.join(ROOT, 'src', 'compiler', 'css-flatten.cjs'));
+  const cssPack = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
+  const flat = cssPack.minifyCss(cssFlatten.flattenNestedCss(cssPack.minifyCss(css)));
+
+  const studioRule = 'html[data-ag-cs-style][data-ag-cs-home="studio"] .agy-home>div:not(.ag-cs-ripple-host)>div:first-child{justify-content:flex-start!important;padding-block:68px 16px!important;gap:10px!important}';
+  const crabRule = 'html[data-ag-cs-style][data-ag-cs-home="studio"][data-ag-cs-has-crab="1"] .agy-home>div:not(.ag-cs-ripple-host)>div:first-child{padding-bottom:72px!important}';
+
+  assert.equal(flat.includes('padding-block:20px 16px!important'), false, 'Legacy cramped 20px Studio Home top padding must be removed');
+  assert.ok(flat.includes(studioRule), 'Studio Home must apply padding-block:68px 16px!important to prevent top greeting/panel clipping');
+  assert.ok(flat.includes(crabRule), 'Studio Home with dual mascots must preserve padding-bottom:72px!important');
+  assert.ok(flat.indexOf(crabRule) > flat.indexOf(studioRule), 'has-crab padding-bottom override must appear after base Studio Home padding-block rule');
+});
+
+test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads new language immediately, and includes en fallback under auto within 84 KB budget', () => {
+  const spec = cdp.findChannel('homeStudio');
+  assert.ok(spec, 'homeStudio channel spec must exist');
+  assert.ok(spec.configKeys.includes('language'), 'homeStudio.configKeys must include language');
+
+  const sigEn = spec.cfgSig({ homeLayout: 'studio', language: 'en' });
+  const sigZh = spec.cfgSig({ homeLayout: 'studio', language: 'zh-CN' });
+  const sigJa = spec.cfgSig({ homeLayout: 'studio', language: 'ja' });
+  const sigAuto = spec.cfgSig({ homeLayout: 'studio', language: 'auto' });
+  assert.equal(spec.cfgSig({ homeLayout: 'classic', language: 'zh-CN' }), 'off');
+  assert.equal(new Set([sigEn, sigZh, sigJa, sigAuto]).size, 4, 'homeStudio cfgSig must vary with language');
+
+  // All 10 locales (including auto with dual-slice fallback) must remain <= 86,016 B (84 KB)
+  const hashes = new Map();
+  for (const loc of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+    const expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: loc }, { noDiskCache: true });
+    const bytes = Buffer.byteLength(expr, 'utf8');
+    assert.ok(bytes > 0 && bytes <= 86_016, `homeStudio (${loc}) must be <= 86,016 B, got ${bytes} B`);
+    const hm = /^\/\*#h:([A-Za-z0-9._-]+)\*\//.exec(expr);
+    assert.ok(hm && hm[1], `homeStudio (${loc}) must carry /*#h:...*/ header`);
+    hashes.set(loc, hm[1]);
+  }
+  assert.equal(new Set([hashes.get('en'), hashes.get('zh-CN'), hashes.get('ja')]).size, 3, 'Switching language must change Ch12 expression hash');
+
+  // Non-English auto mode must include both resolved locale and en fallback slice while staying <= 73,728 B across all 9 locales
+  const { createStudioChannelBuilders } = require(path.join(ROOT, 'src', 'channels', 'builders-studio.cjs'));
+  for (const sysLoc of ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'es-ES', 'fr-FR', 'de-DE', 'tr-TR']) {
+    const autoBuilders = createStudioChannelBuilders({
+      rootDir: ROOT,
+      readConfig: () => ({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: 'auto' }),
+      detectSystemUiLocale: () => sysLoc,
+      bundleCache: {
+        getChannelMemCache: () => null,
+        resolveChannelAssetsWithDiskCache: ({ compileFn }) => compileFn(),
+      },
+    });
+    const autoExpr = autoBuilders.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'auto' });
+    const autoBytes = Buffer.byteLength(autoExpr, 'utf8');
+    assert.ok(autoBytes <= 86_016, `auto (${sysLoc}) must be <= 86,016 B, got ${autoBytes} B`);
+    if (sysLoc === 'ja-JP') {
+      const sbAuto = {
+        document: { documentElement: { removeAttribute() {} }, getElementById: () => null, querySelectorAll: () => [] },
+        location: { href: 'vscode-file://vscode-app/index.html' },
+        setTimeout, clearTimeout, console,
+      };
+      sbAuto.window = sbAuto; sbAuto.globalThis = sbAuto; sbAuto.self = sbAuto; sbAuto.top = sbAuto;
+      const mountAuto = vm.runInNewContext(autoExpr, sbAuto);
+      assert.equal(mountAuto.ok, true);
+      assert.ok(sbAuto.__agPrismHomeI18n?.ja && sbAuto.__agPrismHomeI18n?.en, 'auto mode with non-en locale must mount both resolved locale and en fallback');
+    }
+  }
+
+  // Simulated hot language switch en -> zh-CN -> ja in one live host VM updates panel text immediately
+  const h = createHarness({ lang: 'en' });
+  try {
+    let activeLang = 'en';
+    const ctx = {
+      document: h.doc,
+      location: { href: 'vscode-file://vscode-app/index.html' },
+      setTimeout,
+      clearTimeout,
+      localStorage: h.ls,
+      navigator: { language: 'en-US', languages: ['en-US'] },
+      console,
+      __agPrism: {
+        getState: () => ({ cfg: { ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: activeLang } }),
+        syncHomeStudio() {
+          const ctl = ctx.__agPrismHomeStudioPanel.createHomeStudioPanelController({
+            usageCore,
+            isDestroyed: () => false,
+            getHomeLayout: () => 'studio',
+            getLang: () => activeLang,
+            uiText: () => ({}),
+            getDisplayName: () => 'Dev',
+            ensureHooks: () => null,
+            canMountRealCanvas: () => false,
+            setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+            runGuardedMut: (fn) => fn(),
+          });
+          ctl.renderHomePanel(true);
+        },
+        detachHomeStudio() {},
+      },
+    };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    ctx.self = ctx;
+    ctx.top = ctx;
+
+    for (const [loc, expectedOverview] of [['en', 'Overview'], ['zh-CN', '概览'], ['ja', '概要']]) {
+      activeLang = loc;
+      const expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: loc }, { noDiskCache: true });
+      const res = vm.runInNewContext(expr, ctx);
+      assert.equal(res.ok, true);
+      assert.equal(res.status, 'mounted', `language ${loc} must remount rather than stale-reuse`);
+      assert.equal(h.home.querySelector('[data-tab="overview"]')?.textContent, expectedOverview);
     }
   } finally {
     h.restore();

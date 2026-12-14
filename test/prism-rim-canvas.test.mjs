@@ -267,7 +267,7 @@ test('surface-composer-card 使用全周 prism rim，interaction-takeover-card �
     'style.css 必须为 [data-ag-cs-prism-reflect="bottom"] 卡片（含问答卡与排队卡）挂载共享 .ag-cs-prism-rim-cv 定位样式'
   );
   assert.ok(
-    css.includes('& :is([data-testid="interaction-takeover-card"],.agy-takeover-frame){border-color:var(--border,var(--ag-cs-border-2))!important}'),
+    css.includes('& :is([data-testid="interaction-takeover-card"],.agy-takeover-frame){border-color:var(--border,var(--ag-cs-border-2))!important;'),
     'style.css 必须赋予暗色问答卡与输入框呼应的边缘质感'
   );
   assert.ok(
@@ -1530,5 +1530,166 @@ test('#1753 P0: onWpVars avoids synchronous getComputedStyle reflow (inline/deta
     globalThis.document = prevDoc; globalThis.window = prevWin; globalThis.requestAnimationFrame = prevRaf;
     globalThis.cancelAnimationFrame = prevCancel; globalThis.performance = prevPerf; globalThis.devicePixelRatio = prevDpr; globalThis.getComputedStyle = prevGcs;
     if (prevBus === undefined) delete globalThis.__agDomBus; else globalThis.__agDomBus = prevBus;
+  }
+});
+
+test('subagent full sheet sidebar toggle: container ResizeObserver/observeSize, transitionend & >=500ms fallback keep centered composer lx aligned with 0 leak', () => {
+  const { doc, boxes, makeEl } = createMockRimDom();
+  const prevDoc = globalThis.document, prevWin = globalThis.window, prevRaf = globalThis.requestAnimationFrame;
+  const prevCancel = globalThis.cancelAnimationFrame, prevPerf = globalThis.performance, prevGcs = globalThis.getComputedStyle, prevDpr = globalThis.devicePixelRatio, prevRo = globalThis.ResizeObserver;
+  const prevBus = globalThis.__agDomBus;
+
+  const docLs = new Map(), sizeCbs = new Map(), rafs = [];
+  let now = 1000, gcsCalls = 0, rectCalls = 0, roDisconnected = 0;
+  const roObserved = new Set();
+
+  const cardRect = { left: 260, top: 760, width: 420, height: 96, right: 680, bottom: 856 };
+  const sidebarSplit = makeEl('div', { 'data-testid': 'sidebar-split' });
+  const sidebarPane = makeEl('div', {});
+  sidebarSplit.appendChild(sidebarPane);
+  const auxPane = makeEl('div', { 'data-testid': 'aux-pane-split' });
+  const sheet = makeEl('div', { class: 'agy-sheet' });
+  const tilingPane = makeEl('div', { 'data-tiling-pane': '1' });
+  const convView = makeEl('div', { 'data-testid': 'conversation-view' });
+  const composerWrap = makeEl('div', { class: 'composer-wrap' });
+  const card = makeEl('div', { class: 'surface-composer-card', 'data-ag-cs-prism-box': '1' }, cardRect);
+  card.getBoundingClientRect = () => { rectCalls++; return { ...cardRect }; };
+  composerWrap.appendChild(card);
+  convView.appendChild(composerWrap);
+  tilingPane.appendChild(convView);
+  sheet.appendChild(tilingPane);
+  boxes.push(card);
+
+  const wireContains = (parent) => {
+    parent.contains = (t) => {
+      for (let c = t; c; c = c.parentElement) if (c === parent) return true;
+      return false;
+    };
+  };
+  for (const n of [sidebarSplit, sidebarPane, auxPane, sheet, tilingPane, convView, composerWrap, card]) wireContains(n);
+  card.closest = (sel) => {
+    if (sel.includes('data-tiling-pane')) return tilingPane;
+    if (sel.includes('conversation-view')) return convView;
+    return null;
+  };
+  sidebarPane.closest = () => null;
+  auxPane.closest = () => null;
+  sheet.closest = () => null;
+
+  const origQsa = doc.querySelectorAll;
+  doc.querySelectorAll = (sel) => {
+    if (sel.includes('sidebar-split') || sel.includes('aux-pane-split') || sel.includes('.agy-sheet')) {
+      return [sidebarPane, auxPane, sheet];
+    }
+    return origQsa(sel);
+  };
+  doc.addEventListener = (t, fn) => { if (!docLs.has(t)) docLs.set(t, new Set()); docLs.get(t).add(fn); };
+  doc.removeEventListener = (t, fn) => docLs.get(t)?.delete(fn);
+  const win = { document: doc, devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+  doc.defaultView = win;
+
+  globalThis.document = doc;
+  globalThis.window = win;
+  globalThis.performance = { now: () => now };
+  globalThis.devicePixelRatio = 1;
+  globalThis.getComputedStyle = () => { gcsCalls++; return { borderTopLeftRadius: '14px', getPropertyValue: () => '' }; };
+  globalThis.requestAnimationFrame = (fn) => { rafs.push(fn); return rafs.length; };
+  globalThis.cancelAnimationFrame = () => {};
+  globalThis.__agDomBus = {
+    observeSize(el, cb) { sizeCbs.set(el, cb); return () => sizeCbs.delete(el); },
+    isSkipped: () => false,
+  };
+
+  let rimInfo = null;
+  const ctl = createPrismRimCanvasController({
+    isDestroyed: () => false, isDarkTheme: () => true, motionReduced: () => false,
+    getMinFrameGapMs: () => 0, getAmbientIntensity: () => 1, getAccentTone: () => 'default',
+    canMountRealCanvas: () => true, setAttrIfChanged: (e, k, v) => e.setAttribute(k, v), runGuardedMut: (fn) => fn(),
+    onComposerRimUpdate: (v) => { rimInfo = v; },
+  });
+  const drain = () => { while (rafs.length) rafs.shift()(now += 16); };
+  const lastTx = () => {
+    const cv = card.querySelector('.ag-cs-prism-rim-cv');
+    const ops = cv?._ctx?.ops || [];
+    for (let i = ops.length - 1; i >= 0; i--) if (ops[i][0] === 'translate') return ops[i][1];
+    return NaN;
+  };
+
+  try {
+    // 1) Initial hover: pointer at x=360, card left=260 (420x96) -> lx=100 (gx = lx + ip*0.5 = 101)
+    ctl.onPointerMove({ clientX: 360, clientY: 800, target: card });
+    drain();
+    assert.equal(lastTx(), 101);
+    assert.equal(rimInfo?.localX, 100);
+    for (const c of [card, sidebarPane, auxPane, sheet, tilingPane, convView, composerWrap]) {
+      assert.equal(sizeCbs.has(c), true, 'dom-bus.observeSize must observe box and all layout containers');
+    }
+    const gcsAfterInit = gcsCalls;
+
+    // 2) Sidebar closes (-140px: left 260->120, size unchanged 420x96): container observeSize updates lx -> 240 with 0 extra getComputedStyle
+    cardRect.left = 120; cardRect.right = 540;
+    sizeCbs.get(sidebarPane)({ entry: { target: sidebarPane } });
+    drain();
+    assert.equal(lastTx(), 241, 'Closing sidebar must shift lx immediately from 100 to 240 (gx=241)');
+    assert.equal(rimInfo?.localX, 240);
+    assert.equal(gcsCalls, gcsAfterInit, 'Container resize must preserve cached borderRadius without extra getComputedStyle');
+
+    // 3) Sidebar re-opens via CSS transition (+140px: left 120->260): transitionend on sidebarPane refreshes lx -> 100
+    cardRect.left = 260; cardRect.right = 680;
+    for (const fn of docLs.get('transitionend') || []) fn({ type: 'transitionend', target: sidebarPane, propertyName: 'width' });
+    drain();
+    assert.equal(lastTx(), 101, 'Re-opening sidebar transitionend must restore lx back to 100 (gx=101)');
+    assert.equal(rimInfo?.localX, 100);
+
+    // 4) Unobserved layout shift (left 260->180, size 420x96): 400ms continuous moves keep 0 extra rect reads; >=500ms fallback self-heals lx -> 180
+    cardRect.left = 180; cardRect.right = 600;
+    const rectBeforeMove = rectCalls;
+    for (let i = 1; i <= 5; i++) {
+      now += 75;
+      ctl.onPointerMove({ clientX: 360 + i * 0.6, clientY: 800, target: card });
+      while (rafs.length) rafs.shift()(now);
+    }
+    assert.equal(rectCalls, rectBeforeMove, 'Active moves within <500ms must trigger 0 extra getBoundingClientRect calls');
+    now += 140; // > 500ms since last rect read
+    ctl.onPointerMove({ clientX: 360, clientY: 800, target: card });
+    while (rafs.length) rafs.shift()(now);
+    assert.ok(rectCalls > rectBeforeMove, '>=500ms active fallback must recalibrate rect');
+    assert.equal(lastTx(), 181, '>=500ms fallback must align lx to shifted left=180 (gx=181)');
+  } finally {
+    ctl.teardown();
+    assert.equal(sizeCbs.size, 0, 'teardown() must unsubscribe all box and layout container observeSize handles');
+    delete globalThis.__agDomBus;
+  }
+
+  // 5) Fallback native ResizeObserver path (without dom-bus.observeSize) also observes layout containers & disconnects cleanly
+  let roCb = null;
+  globalThis.ResizeObserver = class {
+    constructor(cb) { roCb = cb; }
+    observe(el) { roObserved.add(el); }
+    unobserve(el) { roObserved.delete(el); }
+    disconnect() { roDisconnected++; roObserved.clear(); }
+  };
+  const ctlRo = createPrismRimCanvasController({
+    isDestroyed: () => false, isDarkTheme: () => true, motionReduced: () => false,
+    getMinFrameGapMs: () => 0, getAmbientIntensity: () => 1, getAccentTone: () => 'default',
+    canMountRealCanvas: () => true, setAttrIfChanged: (e, k, v) => e.setAttribute(k, v), runGuardedMut: (fn) => fn(),
+  });
+  try {
+    cardRect.left = 260; cardRect.right = 680;
+    ctlRo.onPointerMove({ clientX: 360, clientY: 800, target: card });
+    drain();
+    assert.equal(lastTx(), 101);
+    assert.equal(roObserved.has(sidebarPane) && roObserved.has(sheet) && roObserved.has(tilingPane), true, 'Native ResizeObserver must observe layout containers');
+    cardRect.left = 120; cardRect.right = 540;
+    roCb([{ target: sidebarPane }]);
+    drain();
+    assert.equal(lastTx(), 241, 'Native ResizeObserver container notification must update lx to 240 (gx=241)');
+  } finally {
+    ctlRo.teardown();
+    assert.equal(roDisconnected, 1, 'teardown() must disconnect native ResizeObserver');
+    assert.equal(roObserved.size, 0, 'teardown() must clear all observed elements');
+    globalThis.document = prevDoc; globalThis.window = prevWin; globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCancel; globalThis.performance = prevPerf; globalThis.devicePixelRatio = prevDpr; globalThis.getComputedStyle = prevGcs; globalThis.ResizeObserver = prevRo;
+    if (prevBus !== undefined) globalThis.__agDomBus = prevBus;
   }
 });

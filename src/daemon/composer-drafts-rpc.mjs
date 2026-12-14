@@ -93,19 +93,33 @@ export async function handleComposerDraftsBinding(
     if (!store) {
       result = { ok: false, error: 'composer_drafts_store_unavailable' };
     } else if (action === 'drafts-load') {
-      result = store.load(normalizeScopeKey(actionPayload.scopeKey));
+      const sk = normalizeScopeKey(actionPayload.scopeKey);
+      result =
+        typeof store.loadAsync === 'function'
+          ? await store.loadAsync(sk)
+          : store.load(sk);
     } else if (action === 'drafts-upsert') {
-      result = store.upsert(
-        actionPayload.scopeKey,
-        actionPayload.text,
-        Number.isFinite(actionPayload.updatedAt) ? Number(actionPayload.updatedAt) : undefined,
-        rev,
-        clientId
-      );
+      const updatedAt = Number.isFinite(actionPayload.updatedAt) ? Number(actionPayload.updatedAt) : undefined;
+      result =
+        typeof store.upsertAsync === 'function'
+          ? await store.upsertAsync(actionPayload.scopeKey, actionPayload.text, updatedAt, rev, clientId)
+          : store.upsert(actionPayload.scopeKey, actionPayload.text, updatedAt, rev, clientId);
+      if (result && result.ok && !result.stale && typeof store.waitForPersist === 'function') {
+        await store.waitForPersist();
+      }
     } else if (action === 'drafts-delete') {
-      result = store.delete(actionPayload.scopeKey, rev, clientId);
+      result =
+        typeof store.deleteAsync === 'function'
+          ? await store.deleteAsync(actionPayload.scopeKey, rev, clientId)
+          : store.delete(actionPayload.scopeKey, rev, clientId);
+      if (result && result.ok && !result.stale && typeof store.waitForPersist === 'function') {
+        await store.waitForPersist();
+      }
     } else {
-      result = store.clear();
+      result =
+        typeof store.clearAsync === 'function'
+          ? await store.clearAsync()
+          : store.clear();
     }
   } catch (err) {
     result = { ok: false, error: sanitizeSecretText(err?.message || err) };

@@ -1,6 +1,6 @@
 // Steam libraryfolders.vdf 轻量只读解析器（0 外部依赖 ESM）
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
-const WE_APP_ID = '431960';
+export const WE_CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+export const WE_APP_ID = '431960';
 
 /** 解析 Steam libraryfolders.vdf，优先返回明确包含目标 AppID（431960）的库根目录。 */
 export function parseSteamLibraryFoldersForApp(vdfText, appId = WE_APP_ID) {
@@ -9,7 +9,7 @@ export function parseSteamLibraryFoldersForApp(vdfText, appId = WE_APP_ID) {
   const seenAll = new Set(); const seenMatched = new Set();
   const addRoot = (list, seen, raw) => {
     const unescaped = String(raw || '').replace(/\\\\/g, '\\').trim();
-    if (!unescaped || CONTROL_CHAR_RE.test(unescaped) || /^(?:\\\\|\/\/)/.test(unescaped) || seen.has(unescaped.toLowerCase())) return;
+    if (!unescaped || WE_CONTROL_CHAR_RE.test(unescaped) || /^(?:\\\\|\/\/)/.test(unescaped) || seen.has(unescaped.toLowerCase())) return;
     seen.add(unescaped.toLowerCase()); list.push(unescaped);
   };
   let depth = 0; let inApps = false; let appsDepth = 0;

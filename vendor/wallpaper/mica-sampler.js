@@ -20,8 +20,8 @@
   const MICA_SHELL_SELS = [
     '.agy-shell>div.shrink-0.flex,.agy-inset-shell>div.shrink-0.flex:not(.absolute),.agy-shell>div.shrink-0.flex.bg-sidebar,.agy-inset-shell>div.shrink-0.flex.bg-sidebar:not(.absolute),[data-testid="title-menu-bar"]',
     'first:[data-testid="sidebar-split"]',
-    'last:[data-testid="aux-pane-split"],[data-split-panes] [data-tiling-pane],[data-side-panel-maximized] [data-side-panel-body]',
-    '.surface-composer-card,[data-testid="subagent-tab-composer"]>div.rounded-xl,.ag-cs-home-panel',
+    'last:[data-testid="aux-pane-split"],[data-split-panes] [data-tiling-pane]',
+    '.surface-composer-card,[data-testid="subagent-tab-composer"]>div.rounded-xl',
     '[data-ag-cs-conv-seat="1"]',
   ];
   const MICA_ZONE_SWATCHES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [9, 10, 11], [12]];
@@ -70,8 +70,12 @@
     return n > 0 ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null;
   }
 
-  function softenMicaRgb(rgb, isTop) {
+  function softenMicaRgb(rgb, isTop, isLight) {
     const ok = rgbToOklch(rgb);
+    if (isLight) {
+      const l = isTop ? clampNum(0.92 + ok.L * 0.04, 0.915, 0.965, 0.945) : clampNum(0.91 + ok.L * 0.05, 0.91, 0.965, 0.94);
+      return oklchToRgb(l, clampNum(ok.C * 0.18, 0.004, 0.022, 0.012), ok.H);
+    }
     if (isTop) return oklchToRgb(clampNum(0.10 + ok.L * 0.06, 0.10, 0.16, 0.13), clampNum(ok.C * 0.36, 0.004, 0.042, 0.018), ok.H);
     return oklchToRgb(clampNum(0.13 + ok.L * 0.08, 0.13, 0.21, 0.16), clampNum(ok.C * 0.45, 0.006, 0.055, 0.024), ok.H);
   }
@@ -80,7 +84,7 @@
 
   function createMicaSamplerController(ctx) {
     const {
-      win, doc, isDestroyed, isEnabled, isBrowserHoleActive, getActiveSlot,
+      win, doc, isDestroyed, isEnabled, isBrowserHoleActive, getActiveSlot, getLayoutMetrics,
       getMediaEl, getMediaTag, getRenderMode, getIsLivePaused, isLiveSceneWorkerMica,
       isPeekOrSplitActive, isReducedMotion, isEcoMode, isStreamActive, isPerfBusy, getLastInputAt,
       getOpticalComposition, ensureScrollListener, scheduleRvfcFrame, cancelRvfcLoop, isAmbilightActive, getRvfcHandle,
@@ -281,13 +285,30 @@
       return true;
     };
 
+    const isDocLight = () => {
+      const h = doc?.documentElement;
+      const lv = h?.getAttribute?.('data-ag-wp-live');
+      if (lv === 'light' || lv === 'dark') return lv === 'light';
+      return h?.getAttribute?.('data-ag-cs-theme') === 'light';
+    };
+    const isDocWarmLight = () => {
+      const h = doc?.documentElement;
+      const lp = h?.getAttribute?.('data-ag-cs-light-preset');
+      return lp === 'alabaster' || (lp !== 'crystal' && h?.getAttribute?.('data-ag-cs-palette') === 'warm');
+    };
+    let lastMicaPolarity = '';
+
     function applyMicaRgba(data, rawW, rawH) {
       if (!data || data.length < 16) return false;
+      const light = isDocLight(), warm = light && isDocWarmLight();
+      const polSig = light ? (warm ? 'lw' : 'lc') : 'd';
+      if (lastMicaPolarity && lastMicaPolarity !== polSig) { micaEma = null; lastMicaRgbs = [null, null, null, null, null]; }
+      lastMicaPolarity = polSig;
       const w = Number(rawW) > 0 ? Number(rawW) : MICA_W2, h = Number(rawH) > 0 ? Number(rawH) : MICA_H2;
       const maxPx = Math.floor(data.length / 4), effW = maxPx >= w * h ? w : Math.min(w, maxPx);
       const effH = Math.max(1, Math.floor(Math.min(w * h, maxPx) / effW));
       const sx = (f) => Math.floor(f * (effW - 1)), sy = (f) => Math.floor(f * (effH - 1));
-      const yT = sy(0.18), xS = sx(0.20), xA = sx(0.80), yI = sy(0.78), fb = [20, 22, 28];
+      const yT = sy(0.18), xS = sx(0.20), xA = sx(0.80), yI = sy(0.78), fb = light ? (warm ? [250, 246, 239] : [244, 247, 252]) : [20, 22, 28];
       const boxes = [
         [0, sx(0.33), 0, yT], [sx(0.33), sx(0.66), 0, yT], [sx(0.66), effW - 1, 0, yT],
         [0, xS, 0, sy(0.33)], [0, xS, sy(0.33), sy(0.66)], [0, xS, sy(0.66), effH - 1],
@@ -302,14 +323,15 @@
         nextEma[idx] = blendMicaRgb(prevEma[idx], rawSamples[idx]);
       }
       micaEma = nextEma;
-      const cssRgbs = nextEma.map((rgb, idx) => softenMicaRgb(rgb, idx < 3));
+      const cssRgbs = nextEma.map((rgb, idx) => softenMicaRgb(rgb, idx < 3, light));
       const mkLin = (deg, a, i0, i1, i2) => `linear-gradient(${deg}deg,rgba(${rgbTuple(cssRgbs[i0])},${a}) 0%,rgba(${rgbTuple(cssRgbs[i1])},${a}) 50%,rgba(${rgbTuple(cssRgbs[i2])},${a}) 100%)`;
+      const a0 = light ? '0.86' : '0.82', a1 = light ? '0.80' : '0.76', a3 = light ? '0.84' : '0.80', a4a = light ? '0.66' : '0.50', a4b = light ? '0.38' : '0.22';
       const fmtVal = (i) => (
-        i === 0 ? mkLin(90, '0.82', 0, 1, 2)
-          : i === 1 ? mkLin(180, '0.76', 3, 4, 5)
-            : i === 2 ? mkLin(180, '0.76', 6, 7, 8)
-              : i === 3 ? mkLin(90, '0.80', 9, 10, 11)
-                : `radial-gradient(88% 72% at 50% 48%,rgba(${rgbTuple(cssRgbs[12])},0.50) 0%,rgba(${rgbTuple(cssRgbs[12])},0.22) 100%)`
+        i === 0 ? mkLin(90, a0, 0, 1, 2)
+          : i === 1 ? mkLin(180, a1, 3, 4, 5)
+            : i === 2 ? mkLin(180, a1, 6, 7, 8)
+              : i === 3 ? mkLin(90, a3, 9, 10, 11)
+                : `radial-gradient(88% 72% at 50% 48%,rgba(${rgbTuple(cssRgbs[12])},${a4a}) 0%,rgba(${rgbTuple(cssRgbs[12])},${a4b}) 100%)`
       );
       let anyCommitted = false;
       for (let i = 0; i < MICA_VARS.length; i++) {
@@ -430,6 +452,13 @@
       return true;
     }
 
+    const readGeomSig = (vw, vh) => {
+      const lm = isFn(getLayoutMetrics) ? getLayoutMetrics() : null;
+      const it = Number.isFinite(lm?.convInputTop) ? Math.round(lm.convInputTop) : 0;
+      const ih = Number.isFinite(lm?.convInputHeight) ? Math.round(lm.convInputHeight) : 0;
+      return `${vw}x${vh}|${it}:${ih}`;
+    };
+
     function bakeStaticImgMica(force, opts) {
       if (!canEnableMica() || getMediaTag() !== 'IMG') return false;
       const imgEl = getMediaEl();
@@ -440,8 +469,9 @@
       const vh = Math.max(1, Number(win?.innerHeight) || Number(doc?.documentElement?.clientHeight) || 900);
       const comp = getStaticComp(isFn(getActiveSlot) ? getActiveSlot() : null, opts);
       const imgSrc = String(imgEl.currentSrc || imgEl.src || '');
-      const contentSig = `${imgSrc}|${comp.fx.toFixed(3)},${comp.fy.toFixed(3)},${comp.fit},${comp.blurPx},${comp.micaBlurPx}`;
-      const geomSig = `${vw}x${vh}`;
+      const light = isDocLight(), warm = light && isDocWarmLight();
+      const contentSig = `${light ? (warm ? 'lw' : 'lc') : 'd'}|${imgSrc}|${comp.fx.toFixed(3)},${comp.fy.toFixed(3)},${comp.fit},${comp.blurPx},${comp.micaBlurPx}`;
+      const geomSig = readGeomSig(vw, vh);
       if (!force && micaSampledOnce && contentSig === lastStaticContentSig && geomSig === lastStaticGeomSig && !opts?.layoutChanged) return false;
       const scale = Math.min(0.5, IMG_MAX_BAKE_W / vw, IMG_MAX_BAKE_H / vh);
       const bw = Math.max(1, Math.round(vw * scale)), bh = Math.max(1, Math.round(vh * scale));
@@ -453,10 +483,11 @@
       const coverFn = isFn(stageMod?.calcCoverRect) ? stageMod.calcCoverRect : fallbackCalcCoverRect;
       const cr = coverFn(nw, nh, bw, bh, comp.fx, comp.fy, comp.contain);
       try {
-        bakeCtx.fillStyle = '#12161e'; bakeCtx.fillRect?.(0, 0, bw, bh);
-        try { if ('filter' in bakeCtx || typeof bakeCtx.filter === 'string' || bakeCtx.filter === undefined) bakeCtx.filter = `blur(${comp.micaBlurPx}px) saturate(108%)`; } catch {}
+        bakeCtx.fillStyle = light ? (warm ? '#faf6ef' : '#f4f7fc') : '#12161e'; bakeCtx.fillRect?.(0, 0, bw, bh);
+        try { if ('filter' in bakeCtx || typeof bakeCtx.filter === 'string' || bakeCtx.filter === undefined) bakeCtx.filter = light ? `blur(${comp.micaBlurPx}px) saturate(118%) brightness(1.06)` : `blur(${comp.micaBlurPx}px) saturate(108%)`; } catch {}
         bakeCtx.drawImage(imgEl, cr.x, cr.y, cr.width, cr.height);
         try { if ('filter' in bakeCtx) bakeCtx.filter = 'none'; } catch {}
+        if (light) { bakeCtx.fillStyle = warm ? 'rgba(252,248,242,0.52)' : 'rgba(246,249,255,0.50)'; bakeCtx.fillRect?.(0, 0, bw, bh); }
       } catch { zeroCanvas(bakeCv); return false; }
 
       cancelActiveStaticBake();
@@ -629,8 +660,9 @@
         const vw = Math.max(1, Number(win?.innerWidth) || Number(doc?.documentElement?.clientWidth) || 1440);
         const vh = Math.max(1, Number(win?.innerHeight) || Number(doc?.documentElement?.clientHeight) || 900);
         const comp = getStaticComp(isFn(getActiveSlot) ? getActiveSlot() : null, opts);
-        const nextContentSig = `${imgSrc}|${comp.fx.toFixed(3)},${comp.fy.toFixed(3)},${comp.fit},${comp.blurPx},${comp.micaBlurPx}`;
-        const nextGeomSig = `${vw}x${vh}`;
+        const light = isDocLight(), warm = light && isDocWarmLight();
+        const nextContentSig = `${light ? (warm ? 'lw' : 'lc') : 'd'}|${imgSrc}|${comp.fx.toFixed(3)},${comp.fy.toFixed(3)},${comp.fit},${comp.blurPx},${comp.micaBlurPx}`;
+        const nextGeomSig = readGeomSig(vw, vh);
         if (!micaSampledOnce || opts?.layoutChanged || nextContentSig !== lastStaticContentSig) {
           staticResizeTimer = clrT(staticResizeTimer);
           bakeStaticImgMica(true, opts);

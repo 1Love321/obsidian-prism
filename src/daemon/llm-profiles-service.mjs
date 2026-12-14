@@ -17,7 +17,7 @@ import {
   verifyOutboundUrlSafety,
 } from '../security/net-guard.mjs';
 import {
-  changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
+  applyProviderCompatHeaders, changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
   isNonLoopbackHttpUrl, maskApiKey, PAUSED_NEEDS_PROFILE, pinnedProbeRequest, reconcileProfileModelOverrides,
   redactProfileSecrets, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode, undoDeleteProfile, validateAndSaveProfile,
 } from './llm-profiles-ops.mjs';
@@ -289,13 +289,13 @@ function buildProbeRequest(profile) {
     );
   }
   const protocol = inferProtocol(profile.protocol, cleanBase);
-  const headers = { Accept: 'application/json' };
+  const headers = applyProviderCompatHeaders({ Accept: 'application/json' }, cleanBase);
   let url;
   if (protocol === 'gemini') {
-    url = /\/models$/i.test(cleanBase) ? cleanBase : /\/v1(?:beta)?$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1beta/models`;
+    url = /\/models$/i.test(cleanBase) ? cleanBase : /\/v\d+(?:alpha|beta)?$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1beta/models`;
     if (profile.apiKey) headers['x-goog-api-key'] = profile.apiKey;
   } else if (protocol === 'anthropic') {
-    url = /\/models$/i.test(cleanBase) ? cleanBase : /\/v1$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
+    url = /\/models$/i.test(cleanBase) ? cleanBase : /\/v\d+(?:alpha|beta)?$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1/models`;
     headers['anthropic-version'] = '2023-06-01';
     if (profile.apiKey) headers['x-api-key'] = profile.apiKey;
   } else {
@@ -691,14 +691,30 @@ export class LlmProfilesService {
           return { ok: false, blocked: true, error: safeErr, latencyMs: 0 };
         }
       }
-      const init = { method: 'GET', headers: probe.headers, redirect: 'manual', signal: controller.signal };
-      const proxyResponse = !customFetch && !opts.requestImpl && target.useProxy &&
-        await requestModelsViaProxy(probe.url, init, pinnedIp, { ...proxyOpts, proxy: activeProxy, allowInsecureHttp, allowPrivateIp: false });
-      const res = customFetch
-        ? await customFetch(probe.url, init)
-        : proxyResponse || await pinnedProbeRequest(probe.url, probe.headers, pinnedIp, pinnedFamily, {
-            timeoutMs, signal: controller.signal, requestImpl: opts.requestImpl, maxResponseBytes: opts.maxResponseBytes,
-          });
+      const sendProbeOnce = async (targetUrl) => {
+        const init = { method: 'GET', headers: probe.headers, redirect: 'manual', signal: controller.signal };
+        const proxyResponse = !customFetch && !opts.requestImpl && target.useProxy &&
+          await requestModelsViaProxy(targetUrl, init, pinnedIp, { ...proxyOpts, proxy: activeProxy, allowInsecureHttp, allowPrivateIp: false });
+        return customFetch
+          ? await customFetch(targetUrl, init)
+          : proxyResponse || await pinnedProbeRequest(targetUrl, probe.headers, pinnedIp, pinnedFamily, {
+              timeoutMs, signal: controller.signal, requestImpl: opts.requestImpl, maxResponseBytes: opts.maxResponseBytes,
+            });
+      };
+      let activeProbeUrl = probe.url;
+      let res = await sendProbeOnce(activeProbeUrl);
+      const normBase = normalizeBaseUrl(target.baseUrl);
+      const isBareOpenAi = probe.protocol === 'openai-compat' && !/\/models$/i.test(normBase) && (() => {
+        try { return new URL(normBase).pathname.replace(/\/+$/, '') === ''; } catch { return false; }
+      })();
+      if (res.status === 404 && isBareOpenAi) {
+        const fbUrl = `${normBase}/v1/models`;
+        const fbRes = await sendProbeOnce(fbUrl).catch(() => null);
+        if (fbRes && fbRes.ok) {
+          res = fbRes;
+          activeProbeUrl = fbUrl;
+        }
+      }
       const latencyMs = Math.max(0, Math.round(performance.now() - startedAt));
       if (res.status >= 300 && res.status < 400) {
         const msg = `Blocked redirect response (HTTP ${res.status})`;
@@ -725,7 +741,7 @@ export class LlmProfilesService {
         }
       }
       return { ok: true, status: res.status, latencyMs, protocol: probe.protocol,
-        endpoint: redactProfileSecrets(probe.url, secrets), ...(models ? { models } : {}) };
+        endpoint: redactProfileSecrets(activeProbeUrl, secrets), ...(models ? { models } : {}) };
     } catch (err) {
       const latencyMs = Math.max(0, Math.round(performance.now() - startedAt));
       const safeErr = redactProfileSecrets(err?.message || String(err), secrets);

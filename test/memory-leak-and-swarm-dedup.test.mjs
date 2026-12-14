@@ -185,7 +185,7 @@ function makeLiteDom() {
 }
 
 test('1. thought-client: prunes detached nodes from offUnsubs & enforces 4MiB memCache LRU + hot-reload cap', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const src = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const { doc, body } = makeLiteDom();
   const observed = new Set();
   const unobserved = [];
@@ -696,12 +696,18 @@ test('5. conv-aura: keeps static non-zero glow visible with 0 timers on settled 
     ctl.sync();
     const inst = ctl.getInstance();
     assert.ok(inst.canvas.width > 0 && inst.canvas.height > 0);
-    // Settled idle with non-zero static glow -> stays visible with strictly 0 pending timers
+    // Focused quality/balanced idle keeps gentle breathing (#213), then performance mode settles to 0fps with 0 timers & visible static glow
+    clock.advance(1500, 16);
+    assert.equal(inst.sleeping, false);
+    assert.ok(inst.canvas.width > 0 && inst.canvas.height > 0);
+    html.setAttribute('data-ag-cs-perf-mode', 'performance');
+    ctl.wake(true);
     clock.advance(1500, 16);
     assert.equal(inst.sleeping, true);
     assert.equal(timers.size, 0, 'Settled sleep must leave 0 pending timers');
     assert.equal(inst.backingReleased, false, 'Visible static glow must not be blanked to 0x0 on settled sleep');
     assert.ok(inst.canvas.width > 0 && inst.canvas.height > 0);
+    html.removeAttribute('data-ag-cs-perf-mode');
 
     // ambient=0 -> immediate synchronous release & 0 timers
     ambientVal = 0;

@@ -21,15 +21,19 @@ import {
   resolveCdpQuitTarget,
   scheduleOfflineArchiveTask,
   scheduleOfflineArchiveTaskAndAwaitClaim,
+  tryClaimArchiveInFlight,
+  resolveValidatedArchiveBatch,
   handleStorageAction,
 } from './storage-guard-actions.mjs';
 import serviceLocale from '../utils/service-locale.cjs';
 import storageMessages from '../utils/service-messages-storage.cjs';
 
-const { resolveServiceLocale } = serviceLocale;
+const { normalizeServiceLocale, detectSystemServiceLocale, resolveServiceLocale } = serviceLocale;
 const { getStorageMessage } = storageMessages;
 
 const require = createRequire(import.meta.url);
+const LANG_PROBE_EXPR =
+  "(() => { try { const pick = (v) => (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'auto' ? v.trim() : ''); const r = typeof document !== 'undefined' ? document.documentElement : null; const nav = typeof navigator !== 'undefined' ? navigator : null; return pick(r && r.getAttribute && r.getAttribute('data-ag-cs-lang')) || pick(nav && nav.language) || pick(nav && Array.isArray(nav.languages) && nav.languages[0]) || pick(r && r.lang) || ''; } catch { return ''; } })()";
 
 export async function handleRestoreArchiveAction(upd, rawInput = {}, _testOverrides = null) {
   try {
@@ -51,14 +55,10 @@ export async function handleRestoreArchiveAction(upd, rawInput = {}, _testOverri
     if (rawInput?.confirm !== true) {
       return { ok: false, action: 'restore-archive', error: 'confirmation_required', batches };
     }
-    const diskActiveLock =
-      typeof arch.inspectActiveArchiveTask === 'function'
-        ? arch.inspectActiveArchiveTask(archiveDir, _testOverrides?.activeLockCheckOpts || _testOverrides || {})
-        : { active: false };
-    if (upd._archiveActionInFlight || diskActiveLock.active || (!_testOverrides && upd._archiveScheduledAt > 0 && Date.now() - upd._archiveScheduledAt < 15000)) {
-      return { ok: false, action: 'restore-archive', code: 'ARCHIVE_IN_PROGRESS', error: getStorageMessage('archiveInProgress', reqLang), batches };
+    const lockClaim = tryClaimArchiveInFlight(upd, archiveDir, reqLang, _testOverrides);
+    if (!lockClaim.claimed) {
+      return { ...lockClaim.errorResult, action: 'restore-archive', batches };
     }
-    upd._archiveActionInFlight = true;
     try {
       if (_testOverrides?.forceBusy !== true) {
         const idleState = await checkActiveHostIdleState(upd, _testOverrides);
@@ -73,35 +73,11 @@ export async function handleRestoreArchiveAction(upd, rawInput = {}, _testOverri
           };
         }
       }
-      if (batches.length === 0) {
-        return { ok: false, action: 'restore-archive', code: 'NO_BATCH', error: getStorageMessage('noArchiveBatch', reqLang), batches: [] };
+      const batchRes = resolveValidatedArchiveBatch(batches, rawInput, { reqLang, requireNonEmpty: true });
+      if (!batchRes.ok) {
+        return { ...batchRes.errorResult, action: 'restore-archive' };
       }
-      const rawBatch =
-        typeof rawInput?.batchName === 'string' && rawInput.batchName.trim()
-          ? rawInput.batchName.trim()
-          : typeof rawInput?.batch === 'string' && rawInput.batch.trim()
-            ? rawInput.batch.trim()
-            : 'latest';
-      let batchName = 'latest';
-      try {
-        batchName = arch.validateBatchSelector(rawBatch);
-      } catch (err) {
-        return {
-          ok: false,
-          action: 'restore-archive',
-          code: 'INVALID_BATCH',
-          error: sanitizeSecretText(err?.message || 'invalid_batch'),
-          batches,
-        };
-      }
-      const matchedBatch =
-        batchName === 'latest'
-          ? batches[0] || null
-          : batches.find((b) => b.batchName === batchName) || null;
-      if (!matchedBatch) {
-        return { ok: false, action: 'restore-archive', code: 'BATCH_NOT_FOUND', error: 'batch_not_found', batches };
-      }
-      const resolvedBatchName = matchedBatch.batchName;
+      const resolvedBatchName = batchRes.batch.batchName;
       const cdp = upd.getCdp();
       let host = null;
       if (typeof _testOverrides?.detectHost === 'function') {
@@ -260,28 +236,11 @@ export async function handleAddonsAction(upd, action, rawInput = {}) {
 }
 
 export async function resolveStorageGuardLanguage(upd, targetEntry, cfg = null, _testOverrides = null) {
-  let i18nCore = null;
+  let normalizeLang = normalizeServiceLocale;
   try {
-    i18nCore = require(path.join(upd.rootDir, 'i18n-core.js'));
+    const i18nCore = require(path.join(upd.rootDir, 'i18n-core.js'));
+    if (typeof i18nCore?.normalizeLanguage === 'function') normalizeLang = i18nCore.normalizeLanguage;
   } catch {}
-  const normalizeLang = (raw, fallback = 'en') => {
-    if (typeof i18nCore?.normalizeLanguage === 'function') {
-      return i18nCore.normalizeLanguage(raw, fallback);
-    }
-    const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-').split(/[.@]/)[0];
-    if (!s) return fallback;
-    if (s === 'en' || s.startsWith('en-')) return 'en';
-    if (s === 'ja' || s.startsWith('ja-')) return 'ja';
-    if (s === 'ko' || s.startsWith('ko-')) return 'ko';
-    if (s === 'es' || s.startsWith('es-')) return 'es';
-    if (s === 'fr' || s.startsWith('fr-')) return 'fr';
-    if (s === 'de' || s.startsWith('de-')) return 'de';
-    if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
-    if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue') return 'zh-CN';
-    if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(s)) return 'zh-TW';
-    if (s === 'zh' || s.startsWith('zh-')) return 'zh-CN';
-    return fallback;
-  };
 
   const rawCfgLang = String((cfg && (cfg.language || cfg.lang)) || '').trim();
   if (rawCfgLang && rawCfgLang.toLowerCase() !== 'auto') {
@@ -294,11 +253,9 @@ export async function resolveStorageGuardLanguage(upd, targetEntry, cfg = null, 
     if (ovLang && ovLang.toLowerCase() !== 'auto') pageLang = ovLang;
   } else if (targetEntry?.session && !targetEntry.session.closed && typeof targetEntry.session.send === 'function') {
     try {
-      const langProbeExpr =
-        "(() => { try { const pick = (v) => (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'auto' ? v.trim() : ''); const r = typeof document !== 'undefined' ? document.documentElement : null; const nav = typeof navigator !== 'undefined' ? navigator : null; return pick(r && r.getAttribute && r.getAttribute('data-ag-cs-lang')) || pick(nav && nav.language) || pick(nav && Array.isArray(nav.languages) && nav.languages[0]) || pick(r && r.lang) || ''; } catch { return ''; } })()";
       const probeRes = await targetEntry.session.send(
         'Runtime.evaluate',
-        { expression: langProbeExpr, returnByValue: true },
+        { expression: LANG_PROBE_EXPR, returnByValue: true },
         1500
       );
       const val = probeRes?.result?.value;
@@ -314,33 +271,17 @@ export async function resolveStorageGuardLanguage(upd, targetEntry, cfg = null, 
 
   let sysLocale = typeof _testOverrides?.systemLocale === 'string' ? _testOverrides.systemLocale.trim() : '';
   if (!sysLocale) {
-    const cdp = upd.getCdp();
-    if (typeof cdp?.detectSystemUiLocale === 'function') {
-      try {
-        sysLocale = String(cdp.detectSystemUiLocale() || '').trim();
-      } catch {
-        sysLocale = '';
-      }
-    }
-    if (!sysLocale) {
-      try {
-        const candidates = [process.env.LC_ALL, process.env.LC_MESSAGES, process.env.LANG];
-        for (let i = 0; i < candidates.length; i += 1) {
-          const val = String(candidates[i] || '').trim();
-          if (val && !/^(?:c|posix)(?:[.@]|$)/i.test(val)) {
-            sysLocale = val;
-            break;
-          }
-        }
-        if (!sysLocale) {
-          sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || '';
-        }
-      } catch {
-        sysLocale = '';
-      }
+    try {
+      sysLocale = String(upd.getCdp?.()?.detectSystemUiLocale?.() || '').trim();
+    } catch {
+      sysLocale = '';
     }
   }
-  return normalizeLang(sysLocale, 'en');
+  return detectSystemServiceLocale({
+    systemLocale: sysLocale,
+    normalizeFn: normalizeLang,
+    fallback: 'en',
+  });
 }
 
 export function isStorageGuardDisabled(upd, _testOverrides = null) {
@@ -415,7 +356,13 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
   }
   const hasArchivableSubagents = Number(health.archivableSubagentCount || 0) > 0;
   const hasHighLsMemory = Number(health.lsMemoryMb || 0) >= conversationArchive.WARN_LS_MEMORY_MB;
-  const hasPressureWarning = Number(health.memoryPressureLevel || 0) >= 1;
+  const pressureLevelNum = Number(health.memoryPressureLevel || 0) || 0;
+  const warnReasons = Array.isArray(health.warnReasons) ? health.warnReasons : [];
+  const onlyMildOsFreeLow =
+    pressureLevelNum === 1 &&
+    warnReasons.length > 0 &&
+    warnReasons.every((r) => r === 'os-free-low');
+  const hasPressureWarning = pressureLevelNum >= 1 && !onlyMildOsFreeLow;
   if (!hasArchivableSubagents && !hasHighLsMemory && !hasPressureWarning) {
     return { shown: false, reason: 'nothing-archivable', health };
   }
@@ -456,6 +403,8 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
     fr: 'Fermer',
     de: 'Schließen',
     tr: 'Kapat',
+    vi: 'Đóng',
+    'pt-BR': 'Fechar',
   };
   const pressureLevel = Number(health.memoryPressureLevel || 0) || 0;
   const gomemlimitCurrent = typeof health.gomemlimitCurrent === 'string' ? health.gomemlimitCurrent : '';

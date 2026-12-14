@@ -819,7 +819,13 @@ test('四态状态机、WARM_STANDBY 定时回收与抢占取消、0 悬空定�
     const sb2 = await runner.enterWarmStandby({ standbyMs: 40, reason: 'idle-timeout' });
     assert.equal(sb2.ok, true);
     assert.equal(runner.getState().state, WGC_RUNNER_STATES.WARM_STANDBY);
-    await new Promise((r) => setTimeout(r, 95));
+    const deadline = Date.now() + 1000;
+    while (
+      Date.now() < deadline &&
+      (runner.getState().state !== WGC_RUNNER_STATES.IDLE || spawnCalls[0].killed !== true)
+    ) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
     assert.equal(runner.getState().state, WGC_RUNNER_STATES.IDLE);
     assert.equal(runner.getState().hasStandbyTimer, false);
     assert.equal(runner.getActiveBridge(), null);

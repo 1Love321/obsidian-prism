@@ -487,17 +487,17 @@ test('Ch24 Scroll Pin Shield leaves 0 own-property residue & /clear builds redac
   ctrl.destroy();
 });
 
-test('Ch24 9 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF', () => {
-  const expectedIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+test('Ch24 11 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF', () => {
+  const expectedIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   assert.deepEqual([...new Set(Object.values(cgI18n.LOCALE_MAP))].sort((a, b) => a - b), expectedIndices);
-  for (const tag of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const tag of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const idx = cgI18n.resolveLocaleIdx(tag);
-    assert.ok(idx >= 0 && idx < 9, `Unresolved locale ${tag}`);
+    assert.ok(idx >= 0 && idx < 11, `Unresolved locale ${tag}`);
   }
   assert.equal(cgI18n.resolveLocaleIdx('yue-HK'), 0);
   for (const [key, vals] of Object.entries(cgI18n.COPY)) {
-    assert.equal(vals.length, 9, `COPY.${key} missing locales`);
-    for (const i of [2, 5, 6, 7, 8]) {
+    assert.equal(vals.length, 11, `COPY.${key} missing locales`);
+    for (const i of [2, 4, 5, 6, 7, 8, 9, 10]) {
       assert.equal(/[\u4e00-\u9fff]/.test(vals[i]), false, `Han char leaked in COPY.${key}[${i}]`);
     }
   }
@@ -1175,4 +1175,162 @@ test('P1-4: all 4 client modules share unified Symbol.for("agPrism.historyHook")
   assert.equal(r2.win.history.pushState, r2.origPush);
   assert.equal(r2.win.history.replaceState, r2.origReplace);
   assert.equal(Object.prototype.hasOwnProperty.call(r2.win, HIST_SYM), false);
+});
+
+test('Optimization 4: context-guard dirty-check skips redundant DOM writes, reads layout before writes, and caches/invalidates Fiber CID', async () => {
+  const CID_1 = '11111111-1111-4111-8111-111111111111';
+  const CID_2 = '22222222-2222-4222-8222-222222222222';
+  const { win, doc, convView, editor } = createMockCgEnv({ cascadeId: '', language: 'en' });
+  const pulseHost = doc.querySelector('#ag-prism-pulse-bar');
+  convView.removeAttribute('data-cascade-id');
+  win.location = { pathname: '/c/' + CID_1, search: '', hash: '' };
+
+  let fiberPropReads = 0;
+  let activeFiberCid = CID_1;
+  Object.defineProperty(convView, '__reactFiberTest', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      fiberPropReads += 1;
+      return { return: { memoizedProps: { cascadeId: activeFiberCid }, return: null } };
+    },
+  });
+
+  const opLog = [];
+  const origCheck = editor.checkVisibility;
+  editor.checkVisibility = () => {
+    opLog.push('read:vis');
+    return origCheck ? origCheck.call(editor) : true;
+  };
+  const origRect = editor.getBoundingClientRect;
+  editor.getBoundingClientRect = () => {
+    opLog.push('read:rect');
+    return origRect ? origRect.call(editor) : { width: 200, height: 24 };
+  };
+
+  let snapCalls = 0;
+  const ctrl = cgClient.createContextGuardController({
+    win, doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false, autoObserve: false,
+    getContextSnapshot: async ({ cascadeId }) => {
+      snapCalls += 1;
+      return { cascadeId, usedFraction: 0.42, compactedCount: 0 };
+    },
+  });
+
+  // Instrument card section buttons & labels after initial mount
+  const cardSec = pulseHost.shadowRoot.querySelector('[data-testid="ag-prism-context-guard-sec"]');
+  const lbl = cardSec.querySelector('.ag-pcg-lbl');
+  const thBtn = cardSec.querySelector('button[data-ag-pcg-th="80"]');
+  let cardDomWrites = 0;
+  const wrapTextWrite = (node, label) => {
+    let val = node.textContent;
+    Object.defineProperty(node, 'textContent', {
+      configurable: true,
+      get() { return val; },
+      set(v) { cardDomWrites += 1; opLog.push(`write:${label}`); val = String(v ?? ''); },
+    });
+  };
+  wrapTextWrite(lbl, 'lbl');
+  wrapTextWrite(thBtn, 'btn');
+  const origSa = thBtn.setAttribute.bind(thBtn);
+  thBtn.setAttribute = (k, v) => { cardDomWrites += 1; opLog.push(`write:attr:${k}`); return origSa(k, v); };
+
+  // 1) Steady-state re-renders with unchanged signature perform 0 DOM writes
+  ctrl.renderCardSection();
+  ctrl.renderCardSection();
+  assert.equal(cardDomWrites, 0, 'Unchanged renderCardSection signature must execute 0 DOM writes');
+
+  // 2) Warm Fiber cache reuses cached slot (only 1 live fresh check after await, 0 pre-await or redundant reads) & keeps layout reads strictly before writes
+  await ctrl.evaluateNow();
+  opLog.length = 0;
+  fiberPropReads = 0;
+  await ctrl.evaluateNow();
+  assert.equal(cardDomWrites, 0, 'evaluateNow must perform 0 card DOM writes when unchanged');
+  assert.equal(fiberPropReads, 1, `Warm evaluateNow must read cached Fiber slot at most once for post-await verification (reads=${fiberPropReads})`);
+  assert.equal(opLog.some((x) => x.startsWith('write:')), false);
+
+  // Force a signature change (switch threshold to 85% via button click) -> reads finish before card write
+  opLog.length = 0;
+  const btn85 = cardSec.querySelector('button[data-ag-pcg-th="85"]');
+  btn85.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(cardDomWrites > 0, 'Switching threshold must update card UI once');
+  const firstWriteIdx = opLog.findIndex((x) => x.startsWith('write:'));
+  const readsAfterWrite = opLog.slice(firstWriteIdx + 1).filter((x) => x.startsWith('read:'));
+  assert.equal(readsAfterWrite.length, 0, 'Layout reads in evaluateNow must occur strictly BEFORE card DOM writes');
+
+  // 3) Disconnecting convView or changing route invalidates Fiber/node cache & picks up new CID_2
+  const convView2 = doc.createElement('div');
+  convView2.setAttribute('data-testid', 'conversation-view');
+  Object.defineProperty(convView2, '__reactFiberTest', {
+    enumerable: true,
+    configurable: true,
+    get() { return { return: { memoizedProps: { cascadeId: CID_2 }, return: null } }; },
+  });
+  convView.remove();
+  doc.body.appendChild(convView2);
+  win.location.pathname = '/c/' + CID_2;
+  const snap2 = await ctrl.evaluateNow();
+  assert.equal(snap2.cascadeId, CID_2, 'Detaching old convView + route change must invalidate cache and resolve CID_2');
+  assert.ok(snapCalls >= 2);
+  ctrl.destroy();
+});
+
+test('P1-6 regression: same-URL reused convView Fiber CID mutation before trigger & before Send aborts stale /compact', async () => {
+  const CID_1 = '33333333-3333-4333-8333-333333333333';
+  const CID_2 = '44444444-4444-4444-8444-444444444444';
+  const { win, doc, body, editor, convView, makeEl } = createMockCgEnv({ cascadeId: '', language: 'en' });
+  convView.removeAttribute('data-cascade-id');
+  win.location = { protocol: 'https:', href: 'https://127.0.0.1/workspace', pathname: '/workspace', search: '', hash: '' };
+  const inputBox = editor.parentNode;
+  editor.remove();
+  const lexEd = makeEl('div');
+  lexEd.setAttribute('data-lexical-editor', 'true');
+  lexEd.setAttribute('contenteditable', 'true');
+  inputBox.appendChild(lexEd);
+  const sendBtn = makeEl('button');
+  sendBtn.setAttribute('data-testid', 'input-send-button');
+  inputBox.appendChild(sendBtn);
+  const slashItem = makeEl('div');
+  slashItem.setAttribute('id', 'typeahead-item-0');
+  slashItem.setAttribute('role', 'option');
+  slashItem.textContent = '/compact';
+  body.appendChild(slashItem);
+
+  let activeCid = CID_1;
+  Object.defineProperty(convView, '__reactFiberReused', {
+    enumerable: true, configurable: true,
+    get() { return { return: { memoizedProps: { cascadeId: activeCid }, return: null } }; },
+  });
+
+  let sends = 0;
+  sendBtn.addEventListener('click', () => { sends += 1; });
+
+  const ctl = cgClient.createContextGuardController({
+    win, doc, enabled: true, compactThreshold: '80', lang: 'en',
+    getContextSnapshot: async ({ cascadeId }) => ({ cascadeId, verifiedCid: true, usedFraction: 0.85, compactedCount: 0, streaming: false, pendingApproval: false }),
+    countdownMs: 60,
+    scrollSettleMs: 0,
+    slashPollMs: 10,
+    slashSubmitDelayMs: 25,
+  });
+
+  await ctl.evaluateNow();
+  assert.equal(ctl.getDebugState().countdownActive, true);
+  // 1) Swap Fiber CID in-place on the reused DOM node (same URL) BEFORE countdown fires
+  activeCid = CID_2;
+  const abortedBeforeTrigger = ctl.triggerSilentCompact(CID_1);
+  assert.equal(abortedBeforeTrigger.ok, false);
+  assert.equal(abortedBeforeTrigger.reason, 'session-changed');
+  assert.equal(sends, 0);
+
+  // 2) Re-arm on CID_2, start Lexical /compact, and swap Fiber CID back to CID_1 RIGHT BEFORE final Send click
+  await ctl.evaluateNow();
+  const txRes = ctl.triggerSilentCompact(CID_2);
+  assert.equal(txRes.ok, true);
+  activeCid = CID_1; // swap during slashSubmitDelayMs right before fin() -> clickSendBtn()
+  await new Promise((r) => setTimeout(r, 45));
+  assert.equal(sends, 0, 'Send button must NEVER click after Fiber CID swaps mid-transaction');
+  assert.equal(lexEd.textContent, '', 'Rolled-back /compact draft must be cleared');
+  ctl.destroy();
 });

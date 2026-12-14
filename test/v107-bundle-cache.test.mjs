@@ -579,10 +579,14 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
       }
       return origJsonParse.call(this, text, ...rest);
     };
+    const origDateNow = Date.now;
+    const frozenNow = origDateNow();
+    Date.now = () => frozenNow;
     let hitInjectExpr;
     try {
       hitInjectExpr = dHit.rebuildBundle();
     } finally {
+      Date.now = origDateNow;
       fs.readFileSync = origReadFileSync;
       JSON.parse = origJsonParse;
     }
@@ -607,7 +611,10 @@ test('v107 A2-8: single-pass PrismDaemon.rebuildBundle cold hit parses .bundle-c
 
     const hitStats = dHit.cdp.getBundleCacheStats();
     assert.equal(hitStats.diskHits, 1);
-    assert.equal(hitStats.channelDiskHits, 17);
+    assert.equal(hitStats.channelDiskHits, 20);
+    assert.equal(hitStats.channelHitsByName.codexFlow, 1);
+    assert.equal(hitStats.channelHitsByName.sideStage, 1);
+    assert.equal(hitStats.channelHitsByName.nativeSkin, 1);
     assert.equal(hitStats.channelHitsByName.hostPerf, 1);
     assert.equal(hitStats.channelHitsByName.wallpaper, 1);
     assert.equal(hitStats.channelHitsByName.periodicPicker, 1);

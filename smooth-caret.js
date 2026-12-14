@@ -12,6 +12,7 @@
   const A_VIS = 'data-ag-cs-caret-visible';
   const A_TYP = 'data-ag-cs-caret-typing';
   const S_CARET = '.ag-cs-smooth-caret';
+  const LAY_SEL = '[data-testid="sidebar-split"]>div:first-child,[data-testid="aux-pane-split"],.agy-sheet';
   const M = Math;
   const isFn = (v) => typeof v === 'function';
   const isNum = (v) => typeof v === 'number';
@@ -52,13 +53,27 @@
   function createSmoothCaretController({ isDestroyed: dead, isEnabled: enab, setAttrIfChanged: sA, runGuardedMut: gM }) {
     let tm = null, raf = 0, blinkAt = 0, bPend = false, pTyp = false, pRef = false, pScr = false;
     let mE = 1, sE = 1, rE = 1, eL = [], scanAt = 0, lastPruneAt = 0, lastAe = null, boxRo = null, winB = null;
-    const mC = newWM(), pS = newWM(), cN = newWM(), sC = newWM(), sO = new Map(), oS = new Set();
+    const mC = newWM(), pS = newWM(), cN = newWM(), sC = newWM(), sO = new Map(), oS = new Set(), lO = new Map(), loS = new Set();
     let eC = newWM(), rC = newWM();
     const isDead = () => dead() || !enab();
-    const pruneGeoObs = (liveSet = null) => {
+    const collectLay = (d, eds, skip) => {
+      const out = new Set();
+      const add = (c) => { if (c && c.isConnected !== false && !sO.has(c) && !oS.has(c) && !skip?.has(c)) out.add(c); };
+      for (const c of T(() => d?.querySelectorAll?.(LAY_SEL)) || []) add(c);
+      for (const e of eds || []) {
+        if (!e) continue;
+        add(T(() => e.closest?.('[data-tiling-pane]')));
+        add(T(() => e.closest?.('[data-testid="conversation-view"]')));
+        add(e.parentElement);
+      }
+      return out;
+    };
+    const pruneGeoObs = (liveSet = null, liveLay = null) => {
       lastPruneAt = Date.now();
       for (const [el, off] of [...sO]) if (el?.isConnected === false || (liveSet && !liveSet.has(el))) { T(off); sO.delete(el); }
       for (const el of [...oS]) if (el?.isConnected === false || (liveSet && !liveSet.has(el))) { if (boxRo) T(() => boxRo.unobserve?.(el)); oS.delete(el); }
+      for (const [el, off] of [...lO]) if (el?.isConnected === false || (liveLay && !liveLay.has(el))) { T(off); lO.delete(el); }
+      for (const el of [...loS]) if (el?.isConnected === false || (liveLay && !liveLay.has(el))) { if (boxRo) T(() => boxRo.unobserve?.(el)); loS.delete(el); }
     };
     const cAF = () => { if (raf && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(raf); raf = 0; } };
     const invEl = (el, en) => {
@@ -69,32 +84,46 @@
       const p = el.parentElement, hit = rC.delete(el) | (p ? rC.delete(p) : 0);
       if (hit && !isDead() && eL.some((e) => e === el || e.parentElement === el)) { rE += 1; queue(false); }
     };
+    const onLay = () => { if (!isDead()) { invalidateLayout(); queue(false); } };
     const onSc = (ev) => {
       if (isDead()) return;
       const t = ev?.target, d = getDoc(), w = getWin(d);
       if (!t || t === d || t === d?.documentElement || t === d?.body || t === w || eL.some((e) => t === e || t === e.parentElement || t.contains?.(e))) rE += 1;
     };
     const onRz = () => { if (!isDead()) rE += 1; };
+    const onGeomDirty = () => { if (!isDead()) { invalidateLayout(); queue(false, false, false, true); } };
     const bindW = (d, on) => {
       const w = on ? (!winB && getWin(d)) : winB;
       if (!w) return;
       const m = on ? 'addEventListener' : 'removeEventListener';
-      if (on) { if (w[m]) T(() => { w[m]('scroll', onSc, CAP); w[m]('resize', onRz, CAP); winB = w; }); }
-      else { winB = null; T(() => { w[m]?.('scroll', onSc, CAP); w[m]?.('resize', onRz, CAP); }); }
+      if (on) { if (w[m]) T(() => { w[m]('scroll', onSc, CAP); w[m]('resize', onRz, CAP); w[m]('ag-prism-composer-geom-dirty', onGeomDirty); winB = w; }); }
+      else { winB = null; T(() => { w[m]?.('scroll', onSc, CAP); w[m]?.('resize', onRz, CAP); w[m]?.('ag-prism-composer-geom-dirty', onGeomDirty); }); }
     };
-    const obsGeo = (el, d) => {
+    const obsGeo = (el, d, isEd) => {
       if (!el) return;
-      if (sO.size || oS.size) pruneGeoObs();
+      if (sO.size || oS.size || lO.size || loS.size) pruneGeoObs();
       bindW(d, 1);
       const bus = busOf(d);
       if (bus?.observeSize) { if (!sO.has(el)) T(() => sO.set(el, bus.observeSize(el, (en) => invEl(el, en)))); }
       else if (isFn(G.ResizeObserver)) {
-        if (!boxRo) boxRo = new G.ResizeObserver((es) => { if (!isDead()) { if (Array.isArray(es) && es.length) for (const en of es) invEl(en?.target, en); else { rE += 1; queue(false); } } });
+        if (!boxRo) boxRo = new G.ResizeObserver((es) => {
+          if (isDead()) return;
+          if (!Array.isArray(es) || !es.length) return onLay();
+          let layHit = false;
+          for (const en of es) { if (loS.has(en?.target)) layHit = true; else invEl(en?.target, en); }
+          if (layHit) onLay();
+        });
         if (!oS.has(el)) T(() => { boxRo.observe(el); oS.add(el); });
+      }
+      if (isEd) {
+        for (const c of collectLay(d, [el])) {
+          if (bus?.observeSize) { if (!lO.has(c)) T(() => lO.set(c, bus.observeSize(c, onLay))); }
+          else if (boxRo && !loS.has(c)) T(() => { boxRo.observe(c); loS.add(c); });
+        }
       }
     };
     const readGeo = (el, d, ref, sc, cc, isEd, now) => {
-      obsGeo(el, d);
+      obsGeo(el, d, isEd);
       let g = !ref ? rC.get(el) : null;
       if (g && g.ep === rE && g.sc === sc && g.cc === cc && now - g.at >= 0 && now - g.at < 250) { g.hit = 1; return g; }
       const r = rectOf(el);
@@ -147,8 +176,11 @@
       bindW(null, 0);
       for (const off of sO.values()) T(off);
       sO.clear();
+      for (const off of lO.values()) T(off);
+      lO.clear();
       if (boxRo) { T(() => boxRo.disconnect()); boxRo = null; }
       oS.clear();
+      loS.clear();
       const doc = getDoc();
       if (!doc) return;
       doc.querySelectorAll(S_CARET).forEach((n) => n.remove());
@@ -157,7 +189,7 @@
 
     function bumpMetricsEpoch() { mE += 1; rE += 1; scanAt = 0; eC = newWM(); }
     function invalidateSelection() { sE += 1; }
-    function invalidateLayout() { rE += 1; sE += 1; }
+    function invalidateLayout() { rC = newWM(); rE += 1; sE += 1; }
 
     function getMetrics(ed, force) {
       let rec = mC.get(ed);
@@ -287,14 +319,14 @@
 
     function resEd(doc, ae, ref) {
       const now = Date.now();
-      if ((sO.size || oS.size) && now - lastPruneAt > 500) pruneGeoObs();
+      if ((sO.size || oS.size || lO.size || loS.size) && now - lastPruneAt > 500) pruneGeoObs();
       if (!ref && eL.length && now - scanAt < 1200 && eL.every((e) => e && e.isConnected !== false) && (!(ae?.isContentEditable || ae?.getAttribute?.('contenteditable') === 'true') || eL.includes(ae))) return eL;
       eL = [...doc.querySelectorAll('[data-testid="agent-input-box"] [contenteditable="true"]')];
       scanAt = now;
-      if (sO.size || oS.size) {
+      if (sO.size || oS.size || lO.size || loS.size) {
         const live = new Set();
         for (const e of eL) { live.add(e); if (e.parentElement) live.add(e.parentElement); }
-        pruneGeoObs(live);
+        pruneGeoObs(live, collectLay(doc, eL, live));
       }
       return eL;
     }
@@ -303,7 +335,7 @@
       const doc = getDoc();
       if (isDead() || !doc) return null;
       const ae = doc.activeElement;
-      if (ae !== lastAe) { lastAe = ae; if (sO.size || oS.size) pruneGeoObs(); }
+      if (ae !== lastAe) { lastAe = ae; if (sO.size || oS.size || lO.size || loS.size) pruneGeoObs(); }
       const eds = resEd(doc, ae, ref);
       if (!eds.length) return null;
       const sel = isFn(doc.getSelection) ? doc.getSelection() : null, list = [];
@@ -427,7 +459,7 @@
           if (!bPend) return;
           bPend = false;
           if (isDead()) { teardown(); return; }
-          const [t, r, s] = drain(), snap = measureSnapshot(r, s);
+          const _dr = drain(), t = _dr[0], r = _dr[1], s = _dr[2], snap = measureSnapshot(r, s);
           if (snap?.length) bus.mutate('smooth-caret', () => applyMutations(snap, t));
         });
         return;
@@ -438,7 +470,110 @@
     return { teardown, bumpMetricsEpoch, invalidateSelection, invalidateLayout, measureSnapshot, applyMutations, sync, queue };
   }
 
-  const api = { createSmoothCaretController, snapDevicePx };
+  function createTypingShedBridge(deps = {}) {
+    let lastMascotTypeAt = 0, mascotTypeTm = 0, pendMascotTail = '', lastSnowImeCommitAt = 0, disposed = false;
+    const snowEdHas = new WeakMap();
+    const isDestroyed = () => !!(disposed || deps.isDestroyed?.());
+    const motionReduced = () => !!deps.motionReduced?.();
+    const ceSel = deps.ceSel || '[contenteditable="true"]';
+    const shellSel = deps.shellSel || '#antigravity\\.agentSidePanelInputBox,.surface-composer-card';
+
+    const readTypeTail = (ev, ed) => {
+      if (typeof ev?.data === 'string' && ev.data) return ev.data.slice(-4);
+      const d = getDoc();
+      const s = d?.getSelection?.(), r = s?.rangeCount ? s.getRangeAt?.(0) : null, n = r ? r.endContainer : s?.focusNode;
+      if (n?.nodeType === 3 && (!ed || ed.contains?.(n) !== false)) {
+        const o = r ? r.endOffset : s?.focusOffset || 0;
+        return txtOf(n).slice(M.max(0, o - 4), o);
+      }
+      for (let c = ed, i = 0; c && i < 8; i++) {
+        if (c.nodeType === 3) return txtOf(c).slice(-4);
+        c = c.lastChild || c.childNodes?.[c.childNodes.length - 1];
+      }
+      return '';
+    };
+
+    const estimateSnowCaretRatio = (ed, fallbackCount) => {
+      const sh = ed ? ed.closest?.(shellSel) || null : null;
+      const scEl = sh && sh.querySelector?.(S_CARET);
+      const tf = scEl?.style?.transform;
+      if (typeof tf === 'string') {
+        const m = /translate3d\(\s*([-\d.]+)px/.exec(tf) || /translateX\(\s*([-\d.]+)px/.exec(tf);
+        const sw = sh?.clientWidth || ed?.clientWidth || 0;
+        if (m && sw >= 80) {
+          const r = Number(m[1]) / sw;
+          if (Number.isFinite(r)) return M.max(0.06, M.min(0.94, r));
+        }
+      }
+      let off = -1;
+      const sel = getDoc()?.getSelection?.();
+      const fnNode = sel?.focusNode;
+      if (fnNode && (!ed || ed.contains?.(fnNode) !== false) && Number.isFinite(sel?.focusOffset)) off = sel.focusOffset;
+      const basis = off >= 0 ? off : M.max(0, Number(fallbackCount) || 0);
+      return M.max(0.06, M.min(0.94, 0.08 + ((basis % 44) / 44) * 0.8));
+    };
+
+    function queue(ev, tgt) {
+      const ed = tgt?.closest?.(ceSel) || tgt, fc = ed?.firstChild;
+      if (ed) {
+        const prevCnt = snowEdHas.get(ed) || 0;
+        const isEmptyEd = !fc || (!fc.nextSibling && !String(fc.data ?? fc.nodeValue ?? '').trim());
+        const inpType = String(ev?.inputType || '');
+        const isComposingStep = ev?.type === 'compositionupdate' || (ev?.type === 'input' && (ev?.isComposing === true || inpType === 'insertCompositionText'));
+        const isImeCommit = ev?.type === 'compositionend' && typeof ev?.data === 'string' && !!ev.data.trim();
+        const hasCharData = !isComposingStep && typeof ev?.data === 'string' && ev.data.length > 0;
+        const isEditDelta = !isComposingStep && (isImeCommit || hasCharData || /^(?:delete|insert|history)/i.test(inpType));
+        if (prevCnt >= 2 && isEmptyEd && !isComposingStep) {
+          snowEdHas.set(ed, 0);
+          !motionReduced() && T(() => deps.getSnowEnhancer?.()?.triggerShed?.(ed, { mode: 'burst' }));
+        } else if (isEditDelta) {
+          const nowT = pNow();
+          const isDupAfterIme = ev?.type === 'input' && nowT - lastSnowImeCommitAt < 40;
+          if (isImeCommit) lastSnowImeCommitAt = nowT;
+          const nextCnt = hasCharData ? prevCnt + ev.data.length : /^delete/i.test(inpType) ? M.max(0, prevCnt - 1) : prevCnt + 1;
+          snowEdHas.set(ed, nextCnt);
+          if (!isDupAfterIme && !motionReduced()) {
+            const caretRatio = estimateSnowCaretRatio(ed, nextCnt);
+            T(() => {
+              const sn = deps.getSnowEnhancer?.();
+              if (isFn(sn?.triggerTypingShed)) sn.triggerTypingShed(ed, { caretRatio });
+              else sn?.triggerShed?.(ed, { mode: 'type', caretRatio });
+            });
+          }
+        }
+      }
+      const onUserType = isFn(deps.onUserType) ? deps.onUserType : deps.getOnUserType?.();
+      if (!isFn(onUserType)) return;
+      const t = readTypeTail(ev, ed), now = pNow();
+      if (!t) return;
+      const fire = (v) => { lastMascotTypeAt = pNow(); T(() => (isFn(deps.onUserType) ? deps.onUserType : deps.getOnUserType?.())?.(v)); };
+      if (/[?!\uFF1F\uFF01]/.test(t) || now - lastMascotTypeAt >= 60) {
+        if (mascotTypeTm) { clearTimeout(mascotTypeTm); mascotTypeTm = 0; }
+        pendMascotTail = '';
+        fire(t);
+      } else {
+        pendMascotTail = t;
+        if (!mascotTypeTm) {
+          mascotTypeTm = setTimeout(() => {
+            mascotTypeTm = 0;
+            const p = pendMascotTail;
+            pendMascotTail = '';
+            if (p && !isDestroyed()) fire(p);
+          }, M.max(16, 60 - (now - lastMascotTypeAt)));
+        }
+      }
+    }
+
+    function dispose() {
+      disposed = true;
+      if (mascotTypeTm) { clearTimeout(mascotTypeTm); mascotTypeTm = 0; }
+      pendMascotTail = '';
+    }
+
+    return { queue, estimateSnowCaretRatio, dispose };
+  }
+
+  const api = { createSmoothCaretController, createTypingShedBridge, snapDevicePx };
   if (typeof module === 'object' && module.exports) module.exports = api;
   G.__agPrismSmoothCaret = api;
 })(typeof globalThis < 'u' ? globalThis : window);

@@ -7,7 +7,7 @@ import { getDefaultArchiveDir } from '../../sidecars/daemon/conversation-archive
 import { invalidateAllProxyFetchCaches } from '../../sidecars/daemon/proxy-fetch.mjs';
 import { sanitizeLogLine } from '../../sidecars/daemon/redact.mjs';
 import { assertNotSymlinkSync, writeFileAtomicSync } from './fs-atomic.mjs';
-import { getResetPreferenceKeys, handleSnapshotAndResetAction, safeConfig, validPreference } from './prism-dock-reset.mjs';
+import { filterValidPreferencePatch, handleSnapshotAndResetAction, isObject, safeConfig } from './prism-dock-reset.mjs';
 import { readProxySnapshotSync, saveNetworkProxySync } from './network-proxy-store.mjs';
 import { clearAiModuleApiKeys, disableModule, enableModule, getDlcLifecycleStatus, getModulesCatalog, readDockWidthPx, setModuleDlcEnabled, undoModuleDisable } from './module-lifecycle-service.mjs';
 import { createLlmProfilesService } from './llm-profiles-service.mjs';
@@ -17,16 +17,15 @@ import { formatDockHumanError } from './dock-human-errors.mjs';
 import { dismissStorageGuardBanners } from './storage-guard-coordinator.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { purgeComposerDraftsFileSync } from './composer-drafts-store.mjs';
+import { handlePromptEnhancerPrefsAction } from './prism-dock-enhancer-prefs.mjs';
 
 const require = createRequire(import.meta.url);
-const { reconcileConfigAliases } = require('../config/schema.cjs');
+const { reconcileConfigAliases, syncMascotFeatureOnPatch } = require('../config/schema.cjs');
 const LLM_CACHE = new Map();
 const WP_LIFECYCLE_GEN = new Map();
 const WP_LIFECYCLE_CHAIN = new Map();
 const DOCK_TAB_ORDER = ['wallpaper', 'mascot', 'ai'];
 const FAILURE_CODES = /^[a-z][a-z0-9_-]{0,63}$/i;
-
-const isObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 
 const DLC_MANIFEST_MISMATCH_CODES = new Set([
   'dlc_undeclared_file', 'dlc_integrity_missing', 'dlc_integrity_failed',
@@ -331,6 +330,10 @@ function getLlmService({ ctx, configDir }) {
   return entry.service;
 }
 
+export function getSharedLlmProfilesService(ctx, configDir) {
+  return getLlmService({ ctx, configDir });
+}
+
 export function refreshLegacyLlmState(ctx, configDir, thoughtMode) {
   getLlmService({ ctx, configDir }).loadStore(thoughtMode === 'ai' ? 'llm' : thoughtMode);
 }
@@ -397,6 +400,7 @@ async function syncFeaturesAndAiAfterConfigWrite(env, cfg, { persistIfChanged = 
   if (preserveExplicitDisabledFeatures) {
     if (prevFeatures.ai === false && !hiddenSet.has('ai')) { hiddenSet.add('ai'); changed = true; }
     if (prevFeatures.wallpaper === false && !hiddenSet.has('wallpaper')) { hiddenSet.add('wallpaper'); changed = true; }
+    if (prevFeatures.mascot === false && !hiddenSet.has('mascot')) { hiddenSet.add('mascot'); changed = true; }
     if (changed) {
       nextCfg.hiddenDockTabs = [
         ...DOCK_TAB_ORDER.filter((t) => hiddenSet.has(t)),
@@ -406,8 +410,9 @@ async function syncFeaturesAndAiAfterConfigWrite(env, cfg, { persistIfChanged = 
   }
   const wantAi = !hiddenSet.has('ai');
   const wantWp = !hiddenSet.has('wallpaper');
-  if (prevFeatures.ai !== wantAi || prevFeatures.wallpaper !== wantWp) {
-    nextCfg.features = { ...prevFeatures, ai: wantAi, wallpaper: wantWp };
+  const wantMascot = !hiddenSet.has('mascot');
+  if (prevFeatures.ai !== wantAi || prevFeatures.wallpaper !== wantWp || prevFeatures.mascot !== wantMascot) {
+    nextCfg.features = { ...prevFeatures, ai: wantAi, wallpaper: wantWp, mascot: wantMascot };
     changed = true;
   }
   if (changed && persistIfChanged) writeConfig(env, nextCfg);
@@ -542,11 +547,36 @@ async function llmAction(action, payload, env) {
   return result;
 }
 
+async function invokeRepoActionWithFallback(ctx, reqPayload, offlineError) {
+  const runner = typeof ctx.executeRepoAction === 'function'
+    ? ctx.executeRepoAction
+    : typeof ctx.rpc?.invokeExecuteRepoAction === 'function'
+      ? (req) => ctx.rpc.invokeExecuteRepoAction(req)
+      : null;
+  if (!runner) return { ok: false, code: 'bridge_offline', error: offlineError };
+  return await runner(reqPayload);
+}
+
+async function finalizeConfigPatchResult(env, prevCfg, nextCfg, patchInput, extra = {}) {
+  const hasMascotEnablePatch = Object.hasOwn(patchInput, 'mascot') && typeof nextCfg?.mascot === 'string' && nextCfg.mascot !== 'off';
+  const hasFeatureTouch = Object.hasOwn(patchInput, 'hiddenDockTabs') || Object.hasOwn(patchInput, 'features') || hasMascotEnablePatch;
+  const outCfg = hasFeatureTouch
+    ? await syncFeaturesAndAiAfterConfigWrite(env, nextCfg, {
+        preserveExplicitDisabledFeatures: Object.hasOwn(patchInput, 'features') || !Object.hasOwn(patchInput, 'hiddenDockTabs'),
+      })
+    : nextCfg;
+  await reconcileWallpaperThemeAfterPatch(env.ctx, patchInput, outCfg);
+  await dismissStorageGuardIfDisabled(env.ctx, prevCfg, outCfg);
+  return { ok: true, ...extra, config: safeConfig(outCfg), refreshed: await env.refresh() };
+}
+
 export async function handleDockActions(action, payload, env) {
   const { baseDir, configDir, ctx } = env;
   if (action.startsWith('llm-')) return llmAction(action, payload, env);
   const maintResult = await handleThoughtAndSuggesterMaintenance(action, payload, env);
   if (maintResult !== undefined) return maintResult;
+  const pePrefsResult = await handlePromptEnhancerPrefsAction(action, payload, env);
+  if (pePrefsResult !== undefined) return pePrefsResult;
   const resetHooks = {
     writeConfig,
     syncFeaturesAndAiAfterConfigWrite,
@@ -670,12 +700,6 @@ export async function handleDockActions(action, payload, env) {
       };
     }
     case 'archive-and-restart': {
-      const runner = typeof ctx.executeRepoAction === 'function'
-        ? ctx.executeRepoAction
-        : typeof ctx.rpc?.invokeExecuteRepoAction === 'function'
-          ? (req) => ctx.rpc.invokeExecuteRepoAction(req)
-          : null;
-      if (!runner) return { ok: false, code: 'bridge_offline', error: 'Archive service is unavailable' };
       const reqPayload = {
         ...payload,
         action: 'archive-and-restart',
@@ -686,19 +710,13 @@ export async function handleDockActions(action, payload, env) {
       delete reqPayload.forceBusy;
       delete reqPayload.convDir;
       delete reqPayload.archiveDir;
-      return await runner(reqPayload);
+      return await invokeRepoActionWithFallback(ctx, reqPayload, 'Archive service is unavailable');
     }
     case 'gomemlimit-apply':
     case 'memory-flush-cache': {
-      const runner = typeof ctx.executeRepoAction === 'function'
-        ? ctx.executeRepoAction
-        : typeof ctx.rpc?.invokeExecuteRepoAction === 'function'
-          ? (req) => ctx.rpc.invokeExecuteRepoAction(req)
-          : null;
-      if (!runner) return { ok: false, code: 'bridge_offline', error: 'Daemon service is unavailable' };
       const reqPayload = { ...payload, action };
       delete reqPayload._testOverrides;
-      return await runner(reqPayload);
+      return await invokeRepoActionWithFallback(ctx, reqPayload, 'Daemon service is unavailable');
     }
     case 'open-archive-dir': return await openArchiveDirectory(ctx);
     case 'config-patch': {
@@ -710,34 +728,14 @@ export async function handleDockActions(action, payload, env) {
       if (typeof orch?.updateConfigBatchWithResult === 'function') {
         const res = orch.updateConfigBatchWithResult(patchInput);
         if (!res.ok) return { ok: false, code: res.error || 'config_write_failed', config: res.config ? safeConfig(res.config) : safeConfig(env.readConfig()) };
-        const hasFeatureTouch = Object.hasOwn(patchInput, 'hiddenDockTabs') || Object.hasOwn(patchInput, 'features');
-        const outCfg = hasFeatureTouch
-          ? await syncFeaturesAndAiAfterConfigWrite(env, res.config, {
-              preserveExplicitDisabledFeatures: Object.hasOwn(patchInput, 'features') || !Object.hasOwn(patchInput, 'hiddenDockTabs'),
-            })
-          : res.config;
-        await reconcileWallpaperThemeAfterPatch(ctx, patchInput, outCfg);
-        await dismissStorageGuardIfDisabled(ctx, prevCfg, outCfg);
-        return { ok: true, config: safeConfig(outCfg), refreshed: await env.refresh() };
+        return await finalizeConfigPatchResult(env, prevCfg, res.config, patchInput);
       }
-      const validPatch = {}, appliedKeys = [], rejectedKeys = [];
-      for (const [k, v] of Object.entries(patchInput)) {
-        if (!validPreference(k, v)) { rejectedKeys.push(k); continue; }
-        validPatch[k] = v;
-        appliedKeys.push(k);
-      }
+      const { patch: validPatch, appliedKeys, rejectedKeys } = filterValidPreferencePatch(patchInput);
       if (!appliedKeys.length) return { ok: false, code: 'empty_config_patch', appliedKeys, rejectedKeys };
-      const nextCfg = { ...prevCfg, ...reconcileConfigAliases(validPatch) };
+      const reconciledPatch = reconcileConfigAliases(validPatch);
+      const nextCfg = syncMascotFeatureOnPatch(prevCfg, reconciledPatch, { ...prevCfg, ...reconciledPatch });
       try { writeConfig(env, nextCfg); } catch { return { ok: false, code: 'config_write_failed', config: safeConfig(env.readConfig()) }; }
-      const hasFeatureTouch = Object.hasOwn(patchInput, 'hiddenDockTabs') || Object.hasOwn(patchInput, 'features');
-      const outCfg = hasFeatureTouch
-        ? await syncFeaturesAndAiAfterConfigWrite(env, nextCfg, {
-            preserveExplicitDisabledFeatures: Object.hasOwn(patchInput, 'features') || !Object.hasOwn(patchInput, 'hiddenDockTabs'),
-          })
-        : nextCfg;
-      await reconcileWallpaperThemeAfterPatch(ctx, patchInput, outCfg);
-      await dismissStorageGuardIfDisabled(ctx, prevCfg, outCfg);
-      return { ok: true, appliedKeys, rejectedKeys, config: safeConfig(outCfg), refreshed: await env.refresh() };
+      return await finalizeConfigPatchResult(env, prevCfg, nextCfg, patchInput, { appliedKeys, rejectedKeys });
     }
     case 'dlc-set-enabled': {
       const id = payload.packId ?? payload.id;

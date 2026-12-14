@@ -56,6 +56,7 @@ html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-
   gap: 0 !important;
   overflow: hidden !important;
   position: relative !important;
+  z-index: 45 !important;
 }
 
 html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"]:not([data-ag-vtabs-flat="1"]) {
@@ -113,7 +114,7 @@ html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-
   position: sticky !important; top: 0 !important; z-index: 2 !important; background-color: inherit !important;
 }
 
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] :is(.ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn),
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-toggle,
 html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-top-cluster="1"] button {
   appearance: none !important; display: inline-flex !important; align-items: center !important; justify-content: center !important;
   flex: 0 0 auto !important; width: 28px !important; height: 28px !important; min-width: 28px !important; min-height: 28px !important;
@@ -122,25 +123,48 @@ html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-
   outline: none !important; box-shadow: none !important; box-sizing: border-box !important;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease !important;
 }
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] :is(.ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn) svg {
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-toggle svg {
   width: 15px !important; height: 15px !important; display: block !important; flex-shrink: 0 !important; pointer-events: none !important;
 }
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] :is(.ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn):not(:disabled):not([aria-disabled="true"]):hover,
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-toggle:not(:disabled):not([aria-disabled="true"]):hover,
 html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-top-cluster="1"] button:not(:disabled):not([aria-disabled="true"]):hover {
   background-color: var(--ag-cs-hover-wash, var(--_sr)) !important; color: var(--foreground) !important;
 }
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] :is(.ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn):not(:disabled):not([aria-disabled="true"]):active {
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-toggle:not(:disabled):not([aria-disabled="true"]):active {
   background-color: var(--_ss, var(--ag-cs-hover-wash)) !important; color: var(--foreground) !important;
 }
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] :is(.ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn):focus-visible {
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-toggle:focus-visible {
   box-shadow: var(--_fh2) !important; color: var(--foreground) !important;
 }
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-hover-btn[aria-pressed="true"] {
-  background-color: color-mix(in srgb, var(--primary, #669DF6) 16%, transparent) !important;
-  border-color: color-mix(in srgb, var(--primary, #669DF6) 36%, transparent) !important; color: var(--foreground) !important;
-}
-html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] :is(.ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn):is(:disabled, [aria-disabled="true"]) {
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] [data-ag-vtabs-strip="1"] .ag-cs-vtabs-toggle:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45 !important; cursor: not-allowed !important; background-color: transparent !important;
+}
+
+/* 3b. Collapsed Rail Context Menu (Hover Auto-Expand Checkbox Entry) */
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu {
+  position: fixed !important; z-index: 2147483000 !important; display: flex !important; flex-direction: column !important;
+  min-width: min(208px, calc(100vw - 16px)) !important; max-width: calc(100vw - 16px) !important; padding: 4px !important; margin: 0 !important; box-sizing: border-box !important;
+  border: 1px solid var(--ag-cs-border-1, rgba(255, 255, 255, 0.14)) !important; border-radius: var(--ag-cs-r-md, 8px) !important;
+  background-color: var(--ag-cs-surface-1, #16181D) !important; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36) !important;
+  font-size: 12px !important; line-height: 1.4 !important; color: var(--foreground) !important;
+}
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu .ag-cs-vtabs-ctx-item {
+  display: flex !important; align-items: center !important; gap: 8px !important; padding: 6px 8px !important; margin: 0 !important;
+  border-radius: var(--ag-cs-r-sm, 6px) !important; cursor: pointer !important; white-space: nowrap !important;
+}
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu .ag-cs-vtabs-ctx-item:hover,
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu .ag-cs-vtabs-ctx-item:focus-visible {
+  background-color: var(--ag-cs-hover-wash, rgba(255, 255, 255, 0.08)) !important; outline: none !important;
+}
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu .ag-cs-vtabs-ctx-check {
+  display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  flex: 0 0 12px !important; width: 12px !important; height: 12px !important; color: var(--primary, #669DF6) !important;
+}
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu .ag-cs-vtabs-ctx-check svg {
+  width: 12px !important; height: 12px !important; display: block !important; flex-shrink: 0 !important; pointer-events: none !important;
+}
+html[data-ag-cs-style][data-ag-cs-side-panel-vertical-tabs="on"] .ag-cs-vtabs-ctx-menu .ag-cs-vtabs-ctx-label {
+  flex: 1 1 auto !important; min-width: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important;
 }
 
 /* 4. Non-Tab Action Groups, Nested Wrappers, Scrollable List and Flat Strip */

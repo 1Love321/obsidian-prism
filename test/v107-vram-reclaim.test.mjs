@@ -646,7 +646,8 @@ test('A1 conv-aura: document.hidden true->false releases & restores backing stor
   assert.equal(glowDraws, drawsHidden + 1, 'Must immediately paint first frame on visibility restore');
   assert.ok(env.timers.size + env.rafs.size >= 1, 'Running aura must resume frame scheduler (VSync rAF or timer) on restore');
 
-  // Settled 0fps idle aura: hide -> 0x0, show -> restores backing store, draws 1 static snapshot, and returns to 0fps sleep
+  // Settled 0fps idle aura (performance mode): hide -> 0x0, show -> restores backing store, draws 1 static snapshot, and returns to 0fps sleep
+  fakeDoc.documentElement.setAttribute('data-ag-cs-perf-mode', 'performance');
   running = false;
   stopBtn.isConnected = false;
   env.now += 2000;

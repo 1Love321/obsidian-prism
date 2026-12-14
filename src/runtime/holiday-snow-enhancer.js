@@ -38,9 +38,7 @@
           SNOW_STRONG_RE.test(src) ||
           (SNOW_COMBO_A_RE.test(src) && SNOW_COMBO_B_RE.test(src));
       }
-    } catch {
-      matched = false;
-    }
+    } catch { matched = false; }
     cache?.set(cb, matched);
     return matched;
   };
@@ -58,9 +56,7 @@
         const hasZeroBtn = /buttons\s*={2,3}\s*0|buttons\s*!={1,2}\s*0|pointerType|requestAnimationFrame/.test(src);
         matched = PM_SNOW_HINT_RE.test(src) || (hasGbr && hasClientY && hasZeroBtn);
       }
-    } catch {
-      matched = false;
-    }
+    } catch { matched = false; }
     cache?.set(listener, matched);
     return matched;
   };
@@ -93,11 +89,7 @@
     const y1 = Math.min(ch, Math.max(y0 + 1, Math.ceil(ch * 0.8)));
     const bandH = y1 - y0;
     let data;
-    try {
-      data = hostCtx.getImageData(0, y0, cw, bandH)?.data;
-    } catch {
-      return ZERO_COVERAGE;
-    }
+    try { data = hostCtx.getImageData(0, y0, cw, bandH)?.data; } catch { return ZERO_COVERAGE; }
     if (!data || data.length < cw * bandH * 4) return ZERO_COVERAGE;
 
     const hasCaret = Number.isFinite(caretRatio);
@@ -184,47 +176,31 @@
     };
 
     const isStreaming = () => {
-      if (h?.getAttribute?.('data-ag-cs-stream-active') === '1' || h?.getAttribute?.('data-ag-cs-thought-streaming') === '1') {
-        return true;
-      }
+      if (h?.getAttribute?.('data-ag-cs-stream-active') === '1' || h?.getAttribute?.('data-ag-cs-thought-streaming') === '1') return true;
       if (!sn.size || !fn(D.querySelector)) return false;
       const t = nowMs();
       if (t - lastStreamCheckAt >= 400) {
         lastStreamCheckAt = t;
-        try {
-          cachedSubtreeStreaming = Boolean(D.querySelector('[data-ag-cs-thought-streaming="1"]'));
-        } catch {
-          cachedSubtreeStreaming = false;
-        }
+        try { cachedSubtreeStreaming = Boolean(D.querySelector('[data-ag-cs-thought-streaming="1"]')); } catch { cachedSubtreeStreaming = false; }
       }
       return cachedSubtreeStreaming;
     };
 
     const isBusyOrStreaming = () => {
       if (isStreaming() || h?.getAttribute?.('data-ag-perf-busy') === '1') return true;
-      try {
-        return Boolean(getDomBus()?.isBusy?.());
-      } catch {
-        return false;
-      }
+      try { return Boolean(getDomBus()?.isBusy?.()); } catch { return false; }
     };
 
-    const markInteraction = () => {
-      lastInteractAt = nowMs();
-      if (!dead && !susp() && oR) sl.forEach((s, k) => { if (s.h) scheduleAlignedRaf(k, s); });
-    };
-
-    const getSnowMinGapMs = (now) => {
-      if (isBusyOrStreaming()) return 110;
-      return now - lastInteractAt <= INTERACT_WINDOW_MS ? 16 : 52;
-    };
+    const wakeHeldRafs = () => { if (!dead && !susp() && oR) sl.forEach((s, k) => { if (s.h) scheduleAlignedRaf(k, s); }); };
+    const markInteraction = () => { lastInteractAt = nowMs(); wakeHeldRafs(); };
+    const getSnowMinGapMs = (now) => (isBusyOrStreaming() ? 110 : now - lastInteractAt <= INTERACT_WINDOW_MS ? 16 : 52);
 
     const onVisChg = fn(o.onVisibilityChange) ? o.onVisibilityChange : null;
     const inv = () => {
       ep++;
       lastResizeAt = nowMs();
       for (const rec of cvMap.values()) { rec.lastResizeAt = lastResizeAt; rec.paintCount = 0; }
-      if (!dead && !susp() && oR) sl.forEach((s, k) => { if (s.h) scheduleAlignedRaf(k, s); });
+      wakeHeldRafs();
       if (!cv || !activeShell) return;
       const targetDpr = Math.min(2, Math.max(1, Number(W.devicePixelRatio) || 1));
       for (const e of sn.keys()) {
@@ -371,28 +347,27 @@
       return oRm.call(W, type, listener, opts);
     }
 
+    const bindGuardListeners = (wFn, dFn) => {
+      const cap = { capture: true, passive: true };
+      if (wFn) {
+        for (const t of ['scroll', 'resize', 'ag-prism-composer-geom-dirty']) wFn.call(W, t, inv, cap);
+        wFn.call(W, 'blur', onWinBlur); wFn.call(W, 'focus', onWinFocus);
+      }
+      if (fn(dFn)) { for (const t of ['keydown', 'pointerdown']) dFn.call(D, t, onPassiveInteract, cap); dFn.call(D, 'pointermove', onPassiveMove, cap); }
+    };
+
     const guard = (on) => {
       if (on === gOn) return;
       gOn = on;
       if (on) {
         if (fn(W.addEventListener) && fn(W.removeEventListener)) {
-          oAdd = W.addEventListener;
-          oRm = W.removeEventListener;
-          for (const t of ['scroll', 'resize']) oAdd.call(W, t, inv, { capture: true, passive: true });
-          oAdd.call(W, 'blur', onWinBlur);
-          oAdd.call(W, 'focus', onWinFocus);
-          if (fn(D.addEventListener)) {
-            for (const t of ['keydown', 'pointerdown']) D.addEventListener(t, onPassiveInteract, { capture: true, passive: true });
-            D.addEventListener('pointermove', onPassiveMove, { capture: true, passive: true });
-          }
-          W.addEventListener = wAdd;
-          W.removeEventListener = wRm;
+          oAdd = W.addEventListener; oRm = W.removeEventListener;
+          bindGuardListeners(oAdd, D.addEventListener);
+          W.addEventListener = wAdd; W.removeEventListener = wRm;
         }
         if (fn(W.requestAnimationFrame) && fn(W.cancelAnimationFrame)) {
-          oR = W.requestAnimationFrame;
-          oC = W.cancelAnimationFrame;
-          W.requestAnimationFrame = wR;
-          W.cancelAnimationFrame = wC;
+          oR = W.requestAnimationFrame; oC = W.cancelAnimationFrame;
+          W.requestAnimationFrame = wR; W.cancelAnimationFrame = wC;
         }
         return;
       }
@@ -400,13 +375,7 @@
       if (oAdd && oRm) {
         if (W.addEventListener === wAdd) W.addEventListener = oAdd;
         if (W.removeEventListener === wRm) W.removeEventListener = oRm;
-        for (const t of ['scroll', 'resize']) oRm.call(W, t, inv, { capture: true, passive: true });
-        oRm.call(W, 'blur', onWinBlur);
-        oRm.call(W, 'focus', onWinFocus);
-        if (fn(D.removeEventListener)) {
-          for (const t of ['keydown', 'pointerdown']) D.removeEventListener(t, onPassiveInteract, { capture: true, passive: true });
-          D.removeEventListener('pointermove', onPassiveMove, { capture: true, passive: true });
-        }
+        bindGuardListeners(oRm, D.removeEventListener);
         pmWrappers.forEach((byCap, listener) => {
           byCap.forEach((entry) => {
             if (entry.onAbort && entry.sig?.removeEventListener) entry.sig.removeEventListener('abort', entry.onAbort);
@@ -450,8 +419,7 @@
     };
 
     const unwrap = (el, r) => {
-      r.o?.disconnect();
-      r.mo?.disconnect();
+      r.o?.disconnect(); r.ls?.clear(); r.mo?.disconnect();
       if (r.w) el.getBoundingClientRect = r.f;
       else delete el.getBoundingClientRect;
       sn.delete(el);
@@ -560,6 +528,17 @@
       for (const [cEl, rec] of cvMap) if (!curSet.has(cEl) || cEl.isConnected === false) unwrapHostCanvas(cEl, rec);
       for (const cEl of curSet) wrapHostCanvas(cEl);
     };
+    const obsLay = (el, r) => {
+      if (!r.o) return;
+      const cand = new Set([el, el.parentElement]);
+      try { cand.add(el.closest?.('[data-tiling-pane]')); cand.add(el.closest?.('[data-testid="conversation-view"]')); } catch {}
+      try { D.querySelectorAll?.('[data-testid="sidebar-split"]>div:first-child,[data-testid="aux-pane-split"],.agy-sheet')?.forEach((c) => cand.add(c)); } catch {}
+      const next = new Set();
+      for (const c of cand) if (c && c.isConnected !== false) next.add(c);
+      if (r.ls) for (const old of r.ls) if (!next.has(old)) { try { r.o.unobserve?.(old); } catch {} }
+      for (const c of next) if (!r.ls?.has(c)) { try { r.o.observe(c); } catch {} }
+      r.ls = next;
+    };
     const syncOverlays = () => {
       if (dead) return;
       const nl = D.querySelectorAll?.('[data-testid="holiday-snow-overlay"]');
@@ -567,11 +546,12 @@
         const cur = new Set(nl);
         for (const [el, r] of sn) if (!cur.has(el) || el.isConnected === false) unwrap(el, r);
         for (const el of cur) {
+          if (sn.has(el)) { obsLay(el, sn.get(el)); continue; }
           const g = el.getBoundingClientRect;
-          if (sn.has(el) || !fn(g)) continue;
-          const r = { f: g, w: Object.hasOwn(el, 'getBoundingClientRect'), o: null, mo: null };
+          if (!fn(g)) continue;
+          const r = { f: g, w: Object.hasOwn(el, 'getBoundingClientRect'), o: null, mo: null, ls: null };
           el.getBoundingClientRect = function () { return r.b && r.e === ep ? r.b : ((r.e = ep), (r.b = r.f.call(this))); };
-          if (fn(W.ResizeObserver)) (r.o = new W.ResizeObserver(inv)).observe(el);
+          if (fn(W.ResizeObserver)) { r.o = new W.ResizeObserver(inv); obsLay(el, r); }
           if (onVisChg && fn(W.MutationObserver)) {
             try { r.mo = new W.MutationObserver(() => { if (!dead) onVisChg(); }); r.mo.observe(el, { attributes: true, attributeFilter: ['style', 'class', 'hidden', 'aria-hidden'] }); } catch {}
           }
@@ -704,9 +684,7 @@
     const nodeContains = (parent, child) => {
       if (!parent || !child) return false;
       if (fn(parent.contains)) return parent.contains(child);
-      for (let cur = child; cur; cur = cur.parentElement || cur.parentNode) {
-        if (cur === parent) return true;
-      }
+      for (let cur = child; cur; cur = cur.parentElement || cur.parentNode) if (cur === parent) return true;
       return false;
     };
 
@@ -780,14 +758,12 @@
       },
       destroy: () => {
         if (dead) return;
-        dead = 1;
-        clr();
+        dead = 1; clr();
         try { domBusUnsub?.(); } catch {}
         domBusUnsub = null;
         sn.forEach((r, e) => unwrap(e, r));
         [...cvMap.entries()].forEach(([cEl, rec]) => unwrapHostCanvas(cEl, rec));
-        guard(0);
-        mistSprite = dustSprite = null;
+        guard(0); mistSprite = dustSprite = null;
       },
     };
   }

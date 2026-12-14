@@ -495,6 +495,7 @@ test('2) ui-runtime: typing reads <=4 tail chars with 0 full ed.textContent read
     }),
   };
 
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'smooth-caret.js'), 'utf8'), env.win);
   vm.runInNewContext(uiSrc, env.win);
   env.win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, mascot: 'crab', smoothCaret: true });
   env.flushRafs(16);
@@ -765,7 +766,7 @@ test('5) ui-runtime & stream-choreography: runGuardedMut prefers discardMutation
   env.win.__agPrism.destroy();
   assert.equal(io.disconnected, true, 'destroy() must disconnect shared offscreen IO');
   assert.equal(subRunning.getAttribute('data-ag-offscreen'), null, 'destroy() must clean up all data-ag-offscreen attributes');
-  assert.equal(subUnsubCalls, 1);
+  assert.equal(subUnsubCalls, 2);
 
   // 5c) stream-choreography: streamMutating 真实置位 + 侧栏批量扫描避免逐行 qsa('button')
   const env2 = createMiniDom();
@@ -836,8 +837,9 @@ test('5) ui-runtime & stream-choreography: runGuardedMut prefers discardMutation
 test('6) host-workbench-enhancer & inline-diff-client: passive scroll never sets scope[data-ag-scrolling], and incremental sync scopes code blocks & inline-diff chips', () => {
   const env = createMiniDom();
   const enhSrc = fs.readFileSync(path.join(ROOT, 'host-workbench-enhancer.js'), 'utf8');
-  const diffSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), 'utf8');
-  vm.runInNewContext(diffSrc, env.win);
+  for (const rel of ['vendor/inline-diff/inline-diff-styles.js', 'vendor/inline-diff/inline-diff-renderer.js', 'vendor/inline-diff/inline-diff-client.js']) {
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), env.win);
+  }
   vm.runInNewContext(enhSrc, env.win);
 
   const conv = env.makeEl('div', { attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': 'cid-1' } });
@@ -1226,4 +1228,93 @@ test('9) prism-rim-canvas & ui-runtime: paint-only transitionend triggers 0 forc
 
   directCaretCtl.teardown();
   env.win.__agPrism.destroy();
+});
+
+test('9) Optimization 3: ui-runtime splits ui-runtime-route (normal) from ui-runtime-root (low), throttling root during stream while keeping immediate route switch and Read<Write', () => {
+  const domBusSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'dom-bus.js'), 'utf8');
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const env = createMiniDom();
+  vm.runInNewContext(domBusSrc, env.win);
+  const bus = env.win.__agPrismDomBus;
+
+  const subOpts = {};
+  const subCalls = { route: 0, root: 0 };
+  const origSub = bus.subscribe.bind(bus);
+  env.win.__agDomBus = env.win.__agPrismDomBus = Object.assign(Object.create(bus), {
+    subscribe(id, cb, opts) {
+      subOpts[id] = opts;
+      return origSub(id, (recs) => {
+        if (id === 'ui-runtime-route') subCalls.route += 1;
+        if (id === 'ui-runtime-root') subCalls.root += 1;
+        return cb(recs);
+      }, opts);
+    },
+  });
+
+  const convView = env.makeEl('div', { attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': 'cid-initial' } });
+  const inputBox = env.makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } });
+  const card = env.makeEl('div', { cls: 'surface-composer-card' });
+  const cancelBtn = env.makeEl('button', { attrs: { 'data-testid': 'input-cancel-button' } });
+  card.appendChild(cancelBtn);
+  const ed = env.makeEl('div', { attrs: { contenteditable: 'true', 'data-lexical-editor': 'true' } });
+  const para = env.makeEl('p');
+  ed.appendChild(para);
+  card.appendChild(ed);
+  inputBox.appendChild(card);
+  convView.appendChild(inputBox);
+  env.body.appendChild(convView);
+
+  const activeHostSet = [];
+  env.win.__agPrismTelemetry = { setActiveBar: (el) => { activeHostSet.push(el); return null; }, refresh() {} };
+
+  vm.runInNewContext(uiSrc, env.win);
+  env.win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, mascot: 'off', smoothCaret: false });
+  while (env.rafs.size) env.flushRafs(16);
+  activeHostSet.length = 0;
+  subCalls.route = subCalls.root = 0;
+
+  assert.equal(subOpts['ui-runtime-route']?.priority, 'normal', 'ui-runtime-route must subscribe at normal priority');
+  assert.equal(subOpts['ui-runtime-route']?.ignoreEditor, true);
+  assert.equal(subOpts['ui-runtime-root']?.priority, 'low', 'ui-runtime-root must use low priority (not high) to enable streaming/scroll throttling');
+  assert.equal(subOpts['ui-runtime-root']?.ignoreEditor, true);
+
+  const rootMo = env.mos.find((m) => m.active && m.target === env.html);
+  assert.ok(rootMo);
+
+  // Active streaming: Lexical editor typing is skipped (0 sync work); deep streaming burst after leading tick throttles ui-runtime-root
+  bus.setStreaming(true);
+  const typedSpan = env.makeEl('span');
+  para.appendChild(typedSpan);
+  rootMo.emit([{ type: 'childList', target: para, addedNodes: [typedSpan], removedNodes: [] }]);
+  assert.equal(subCalls.root, 0, 'Editor typing childList during streaming must be skipped via ignoreEditor');
+  assert.equal(env.rafs.size, 0);
+
+  const msgNode1 = env.makeEl('p');
+  convView.appendChild(msgNode1);
+  rootMo.emit([{ type: 'childList', target: convView, addedNodes: [msgNode1], removedNodes: [] }]);
+  assert.equal(subCalls.root, 1);
+  while (env.rafs.size) env.flushRafs(16);
+
+  bus.setStreaming(true);
+  const msgNode2 = env.makeEl('p');
+  convView.appendChild(msgNode2);
+  rootMo.emit([{ type: 'childList', target: convView, addedNodes: [msgNode2], removedNodes: [] }]);
+  assert.equal(subCalls.root, 1, 'ui-runtime-root must throttle non-route streaming burst within 180ms window instead of synchronously running');
+  assert.equal(env.rafs.size, 0);
+  env.advance(190);
+  assert.equal(subCalls.root, 2, 'ui-runtime-root must flush throttled streaming batch once throttle window expires');
+  assert.ok(env.rafs.size >= 1);
+  while (env.rafs.size) env.flushRafs(16);
+
+  // Immediate route signal (data-cascade-id mutation) fires even mid-stream and notifies active pane modules immediately
+  const routeBefore = subCalls.route;
+  bus.setStreaming(true);
+  convView.setAttribute('data-cascade-id', 'cid-switched');
+  rootMo.emit([{ type: 'attributes', target: convView, attributeName: 'data-cascade-id' }]);
+  assert.equal(subCalls.route, routeBefore + 1, 'ui-runtime-route must fire synchronously even during active stream');
+  assert.ok(activeHostSet.length >= 1, 'Route/session switch must immediately notify active pane modules without waiting for root throttle');
+
+  env.win.__agPrism.destroy();
+  bus.dispose(env.doc, env.win);
 });

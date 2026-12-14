@@ -12,8 +12,8 @@
       isPerfBlurFreezeMode, createObserverAndEventManager, createVtabsEnvRuntime, createVtabsSingletonFacade,
       getTabId, isTabActive, discoverSidePanel, findTabListContainer, stampStripTopology,
       extractTextExcluding, detectCloseButton, detectTabAuxActions, detectCloseWrapNodes, detectTabPinned,
-      inspectTabElements, classifyFromDom, detectBrowserHole, detectDockSheetYieldSqueeze,
-      resolveHostTopRightCluster, stripNodeVtabsAttrs, createStyleManager, syncRenderedTabMarks,
+      classifyFromDom, detectBrowserHole, detectDockSheetYieldSqueeze,
+      resolveHostTopRightCluster, stripNodeVtabsAttrs, createStyleManager, syncRenderedTabMarks, clearAllTrackedHiddenNativeIcons,
       isRelevantMutation, resolveReadOnlyReduxContext, matchReduxTab, classifyFromReduxTab,
       extractSideQuestionCascadeId, createHostSubscriptionManager,
       createSashAndToggleManager, createDualTargetResizeManager, createCollapsedUxManager, syncTopClusterChrome, createVtabsMotionManager,
@@ -31,7 +31,8 @@
       const writeStoredWidth = (px) => {
         safe(() => storage?.setItem?.(STORAGE_WIDTH_KEY, String(Math.round(clampNum(px, MIN_EXPANDED_WIDTH_PX, MAX_EXPANDED_WIDTH_PX)))));
       };
-      const readStoredHoverExpand = () => safe(() => storage?.getItem?.(STORAGE_HOVER_EXPAND_KEY)) === '1';
+      // 「悬停窄栏时自动展开」默认开启，仅当 localStorage 显式存 '0' 时为 false
+      const readStoredHoverExpand = () => safe(() => storage?.getItem?.(STORAGE_HOVER_EXPAND_KEY)) !== '0';
       const writeStoredHoverExpand = (val) => { safe(() => storage?.setItem?.(STORAGE_HOVER_EXPAND_KEY, val ? '1' : '0')); };
 
       let destroyed = false, enabled = false;
@@ -94,7 +95,7 @@
             if (nextW !== userExpandedWidth) { userExpandedWidth = nextW; changed = true; }
           }
           if (isClear || key === STORAGE_HOVER_EXPAND_KEY) {
-            const nextH = ev && key === STORAGE_HOVER_EXPAND_KEY && 'newValue' in ev ? ev.newValue === '1' : readStoredHoverExpand();
+            const nextH = ev && key === STORAGE_HOVER_EXPAND_KEY && 'newValue' in ev ? ev.newValue !== '0' : readStoredHoverExpand();
             if (nextH !== hoverAutoExpand) { hoverAutoExpand = nextH; collapsedUxMgr?.onAutoExpandSettingChanged(hoverAutoExpand); changed = true; }
           }
           if (changed) applyCollapseState(false, false, false);
@@ -160,6 +161,9 @@
         isEffectiveCollapsed: () => Boolean(autoCollapsed || userCollapsed),
         isAutoCollapsed: () => autoCollapsed, isSashDragging: () => sashMgr.isDragging(),
         isHoverAutoExpandEnabled: () => hoverAutoExpand,
+        toggleHoverAutoExpand: () => toggleHoverAutoExpand(),
+        resolveLang: () => resolveLang(),
+        getReqRaf, cancelScheduled,
         getUserExpandedWidth: () => userExpandedWidth, getNarrowWidth: () => narrowWidth,
         measureHostWidth: () => resizeMgr.measureHostWidthForDrag(),
         getBoundHost: () => boundHost, getBoundStrip: () => boundStrip, getTopClusterEl: () => lastTopClusterEl,
@@ -250,7 +254,7 @@
             }
           }
           applyTopClusterChrome(cluster, effectiveCollapsed, hoverExpanded, effW);
-          sashMgr.syncToggleChrome(effectiveCollapsed, autoCollapsed, hoverAutoExpand);
+          sashMgr.syncToggleChrome(effectiveCollapsed, autoCollapsed);
           sashMgr.syncSashChrome(effW, maxW);
         });
 
@@ -303,6 +307,8 @@
         }
         sashMgr.finishDrag(false);
         collapsedUxMgr.detach();
+        // 卸载收口：清掉追踪表中全部被隐藏的原生图标标记（含已脱离文档的旧 SVG）
+        clearAllTrackedHiddenNativeIcons?.();
         resizeMgr.disconnectRo();
         obsMgr.disconnectStripTextObserver();
         hostSubs.teardownAll();
@@ -316,15 +322,15 @@
             sashMgr.unmountSash();
             sashMgr.unmountToggle();
             styleMgr.removeStyleTag();
-            for (const el of touchedNodes) stripNodeVtabsAttrs(el, activeStyleMutSet);
-            for (const el of titleStamped) stripNodeVtabsAttrs(el, activeStyleMutSet);
+            // 合并 touchedNodes / titleStamped / 全局 sweep 三处重叠属性清理循环（去重后单趟）
+            const swept = new Set(touchedNodes);
+            for (const el of titleStamped) swept.add(el);
+            if (doc && (forceSweep || hadBound)) for (const el of qa(doc, VTABS_SWEEP_SEL)) swept.add(el);
+            for (const el of swept) stripNodeVtabsAttrs(el, activeStyleMutSet);
             prevMarked.clear();
             touchedNodes.clear();
             titleStamped.clear();
-            if (doc && (forceSweep || hadBound)) {
-              qa(doc, OWNED_NODE_SEL).forEach(removeEl);
-              qa(doc, VTABS_SWEEP_SEL).forEach((el) => stripNodeVtabsAttrs(el, activeStyleMutSet));
-            }
+            if (doc && (forceSweep || hadBound)) qa(doc, OWNED_NODE_SEL).forEach(removeEl);
           });
         } finally { unbinding = prevUnbinding; }
         boundHost = boundStrip = boundStripSlot = boundBody = lastTopClusterEl = null;
@@ -459,8 +465,7 @@
           currentScopeKeys.add(stableId || `${cat}:${visibleText}:${i}`);
           currentRunKeys.add(runKey);
           currentTabEls.add(tab);
-          tabInfos.push({ tab, closeBtn, actionNodes, skipNodes, visibleText, matchedRedux, cat, sqCascadeId, stableId, runKey, active, pinned, closeWraps });
-        }
+          tabInfos.push({ tab, closeBtn, actionNodes, skipNodes, visibleText, matchedRedux, cat, sqCascadeId, stableId, runKey, active, pinned, closeWraps });        }
 
         collapsedUxMgr.onActiveTabChanged(nextActiveTab, nextActiveStableId, !initCloseSettled, nextActiveCanClose);
         if (nextActiveTab) initCloseSettled = true;
@@ -538,7 +543,7 @@
           sashMgr.ensureToggleMounted(strip, effectiveCollapsed);
           sashMgr.ensureSashMounted(strip, isFlat, stripSlot);
           motionMgr.ensureGlideBarMounted(glideContainer);
-          sashMgr.syncToggleChrome(effectiveCollapsed, autoCollapsed, hoverAutoExpand);
+          sashMgr.syncToggleChrome(effectiveCollapsed, autoCollapsed);
           sashMgr.syncSashChrome(effW, maxW);
         });
 
@@ -644,6 +649,8 @@
         enabled = false;
         collapsedUxMgr.destroy();
         deactivate(true);
+        // 兜底：即使 unbindPanel 提前 return，也保证卸载后连已脱离文档的旧原生 SVG 都不留脏标记
+        clearAllTrackedHiddenNativeIcons?.();
         env.resetCfg();
       }
 

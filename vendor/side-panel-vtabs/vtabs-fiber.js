@@ -5,19 +5,8 @@
 
   const MAX_FIBER_VISIT_BUDGET = 2500;
 
-  function resolveHostSel(ns) {
-    if (ns && ns.__hostSelectors && typeof ns.__hostSelectors === 'object') return ns.__hostSelectors;
-    try {
-      if (typeof require === 'function') {
-        const mod = require('../../src/compat/host-selectors.cjs');
-        if (mod && mod.HOST_INTERACTION_SELECTORS) return mod.HOST_INTERACTION_SELECTORS;
-      }
-    } catch {}
-    return (G && G.__agPrismHostSelectors) || {};
-  }
-
   function init(ns) {
-    const HOST_SEL = ns.HOST_SEL || resolveHostSel(ns);
+    const HOST_SEL = ns.HOST_SEL || ns.resolveHostSelectors?.(ns) || {};
     const SEL_AUX_SPLIT = HOST_SEL.auxPaneSplit;
     const SEL_CONV_VIEW = HOST_SEL.conversationView;
     const SEL_TILING_FOCUSED = HOST_SEL.tilingFocusedCascade;
@@ -25,7 +14,7 @@
     const SEL_SQ_CONV = HOST_SEL.sideQuestionConversation;
     const SEL_STATUS_SPIN = `${HOST_SEL.statusLoadingSpinner}, .animate-spin`;
     const SEL_CANCEL_OR_SPIN = `${HOST_SEL.inputCancelButton}, [data-testid="status-loading-spinner"]`;
-    const { REDUX_MISS_COOLDOWN_MS, safe, isFn, ga, qs, qa, isTreeVisible, isOwnNode, getTabId } = ns;
+    const { REDUX_MISS_COOLDOWN_MS, safe, isFn, ga, qs, qa, isTreeVisible, isOwnNode, getTabId, SUBAGENT_TAB_ID_RE, PLAIN_FILE_EXT_RE } = ns;
     const CASCADE_RUNNING_STR_RE = /running|canceling|busy|streaming|in_progress|loading/i;
 
     const isReduxStoreLike = (s) => Boolean(s && typeof s === 'object' && safe(() => isFn(s.getState)));
@@ -216,6 +205,8 @@
         const customKey = String(content.customView?.customPaneKey || content.customPaneKey || rt.customPaneKey || '');
         const tid = String(rt.id || rt.tabId || '');
         if (cType === 'sideQuestionView' || /^side[_-]?question/i.test(tid)) return 'btw';
+        // 真实子代理标签 ID 最高优先级锁定 plugin（与 classifyFromDom 同款），绝不被 diff/doc/term 抢占
+        if (SUBAGENT_TAB_ID_RE.test(tid) && !PLAIN_FILE_EXT_RE.test(tid)) return 'plugin';
         if ((cType === 'customView' && /^browser$/i.test(customKey)) || /^browser/i.test(tid) || /browser/i.test(cType)) return 'browser';
         if (/diff|review|changes/i.test(cType) || /diff|review|changes/i.test(customKey)) return 'diff';
         if (/terminal|pty|shell/i.test(cType) || /terminal|pty|shell/i.test(customKey)) return 'term';
@@ -322,6 +313,36 @@
         }
       }
       return { running: false, scope: 'none' };
+    }
+
+    // 全子代理（subagent / worker / swarm）运行态：宿主 spinner / cancel 按钮 / 精确运行态属性
+    // 严禁把 tabId 拼进运行态正则：ID 里含 loading/running 字样的空闲子代理标签绝不能常亮呼吸点
+    const SUBAGENT_RUNNING_ENUM_RE = /^(?:running|busy|streaming|loading|in_progress|active_run)$/i;
+    const RUN_STATE_ATTR_SEL = '[aria-busy], [data-status], [data-state], [data-running], [data-busy]';
+
+    function isRunStateAttr(el) {
+      if (!el) return false;
+      if (ga(el, 'aria-busy') === 'true') return true;
+      for (let i = 0; i < 2; i++) {
+        const v = ga(el, i === 0 ? 'data-status' : 'data-state');
+        if (v && SUBAGENT_RUNNING_ENUM_RE.test(String(v).trim())) return true;
+      }
+      return ga(el, 'data-running') === 'true' || ga(el, 'data-busy') === 'true';
+    }
+
+    function detectSubagentRunning(tab, matchedReduxTab, doc) {
+      if (!tab) return false;
+      if (hasVisibleSelector(tab, SEL_STATUS_SPIN, doc)) return true;
+      if (hasVisibleSelector(tab, SEL_CANCEL_OR_SPIN, doc)) return true;
+      if (isRunStateAttr(tab)) return true;
+      const attrHit = qa(tab, RUN_STATE_ATTR_SEL);
+      for (let i = 0; i < attrHit.length; i++) {
+        const n = attrHit[i];
+        if (isOwnNode(n) || !isTreeVisible(n, doc)) continue;
+        if (isRunStateAttr(n)) return true;
+      }
+      if (matchedReduxTab && isObjRunningFlag(matchedReduxTab)) return true;
+      return false;
     }
 
     function extractUnsubFn(sub) {
@@ -479,7 +500,7 @@
       findFocusedCascadeFromLayout, resolveReadOnlyReduxContext, matchReduxTab,
       classifyFromReduxTab, isStatusValueRunning, isCascadeStatusRunning,
       extractSideQuestionCascadeId, readEphemeralForkQueryData, isObjRunningFlag,
-      hasVisibleSelector, detectBtwRunning, createHostSubscriptionManager,
+      hasVisibleSelector, detectBtwRunning, detectSubagentRunning, createHostSubscriptionManager,
     });
   }
 

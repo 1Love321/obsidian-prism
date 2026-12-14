@@ -2,25 +2,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { parseSteamLibraryFoldersForApp } from './wallpaper-we-vdf.mjs';
+import { WE_APP_ID, WE_CONTROL_CHAR_RE, parseSteamLibraryFoldersForApp } from './wallpaper-we-vdf.mjs';
 
-export { parseSteamLibraryFoldersForApp };
+export { WE_APP_ID, WE_CONTROL_CHAR_RE, parseSteamLibraryFoldersForApp };
 
-const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
-const WE_APP_ID = '431960';
-const getDefaultBaseDir = (homeDir = os.homedir()) =>
+export const getDefaultBaseDir = (homeDir = os.homedir()) =>
   path.join(path.resolve(homeDir), '.gemini', 'antigravity', 'sidecar_data', 'obsidian-prism');
-const resolveDlcDir = (opts = {}) => (typeof opts.dlcDir === 'string' && opts.dlcDir.trim()
+export const resolveDlcDir = (opts = {}) => (typeof opts.dlcDir === 'string' && opts.dlcDir.trim()
   ? path.resolve(opts.dlcDir.trim())
   : path.join(typeof opts.baseDir === 'string' && opts.baseDir.trim()
     ? path.resolve(opts.baseDir.trim())
     : getDefaultBaseDir(opts.homeDir || os.homedir()), 'dlc'));
-const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+export const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const safeExists = (existsSync, target) => {
   try { return Boolean(target && existsSync(target)); } catch { return false; }
 };
 
-function runExecFile(execFileImpl, file, args, options = {}) {
+export function runExecWeFile(execFileImpl, file, args, options = {}) {
   return new Promise((resolve, reject) => {
     try {
       execFileImpl(file, args, {
@@ -46,7 +44,7 @@ export function parseRegQueryValue(stdout, valueName) {
 export function resolveWeExeCandidate(rawPath, existsSync = fs.existsSync) {
   if (typeof rawPath !== 'string') return null;
   const trimmed = rawPath.trim().replace(/^"(.*)"$/, '$1');
-  if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null;
+  if (!trimmed || WE_CONTROL_CHAR_RE.test(trimmed)) return null;
   const lower = trimmed.toLowerCase();
   const candidate = lower.endsWith('wallpaper64.exe')
     ? trimmed
@@ -68,14 +66,14 @@ export function readWeVersion(weExe, readFileSync = fs.readFileSync) {
 
 async function queryRegistryValue(execFileImpl, regKey, valueName) {
   try {
-    const { stdout } = await runExecFile(execFileImpl, 'reg.exe', ['query', regKey, '/v', valueName], { timeout: 4000 });
+    const { stdout } = await runExecWeFile(execFileImpl, 'reg.exe', ['query', regKey, '/v', valueName], { timeout: 4000 });
     return parseRegQueryValue(stdout, valueName);
   } catch { return ''; }
 }
 
 export async function detectRunningWeProcessPath(execFileImpl = execFile, existsSync = fs.existsSync) {
   try {
-    const { stdout: tasklistOutput } = await runExecFile(
+    const { stdout: tasklistOutput } = await runExecWeFile(
       execFileImpl, 'tasklist.exe', ['/FO', 'CSV', '/FI', 'IMAGENAME eq wallpaper64.exe', '/NH'], { timeout: 3000 }
     ).catch(() => ({ stdout: '' }));
     if (!/wallpaper64\.exe/i.test(String(tasklistOutput || ''))) return null;
@@ -84,7 +82,7 @@ export async function detectRunningWeProcessPath(execFileImpl = execFile, exists
       'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Compatibility Assistant\\Store',
     ];
     for (const registryKey of registryKeys) {
-      const { stdout } = await runExecFile(execFileImpl, 'reg.exe', ['query', registryKey], { timeout: 4000 }).catch(() => ({ stdout: '' }));
+      const { stdout } = await runExecWeFile(execFileImpl, 'reg.exe', ['query', registryKey], { timeout: 4000 }).catch(() => ({ stdout: '' }));
       for (const line of String(stdout || '').split(/\r?\n/)) {
         const match = /([A-Za-z]:\\[^\r\n"]*?wallpaper64\.exe)/i.exec(line);
         if (match?.[1]) {
@@ -102,7 +100,7 @@ export async function detectWeFromSteamLibraries(execFileImpl, existsSync, readF
   const seenBase = new Set();
   const pushBase = (raw) => {
     const normalized = String(raw || '').trim().replace(/\//g, '\\').replace(/\\+$/, '');
-    if (!normalized || CONTROL_CHAR_RE.test(normalized) || seenBase.has(normalized.toLowerCase())) return;
+    if (!normalized || WE_CONTROL_CHAR_RE.test(normalized) || seenBase.has(normalized.toLowerCase())) return;
     seenBase.add(normalized.toLowerCase());
     steamBases.push(normalized);
   };
@@ -141,7 +139,7 @@ export async function detectWeFromSteamLibraries(execFileImpl, existsSync, readF
 export async function detectFfmpegExecutable(execFileImpl, existsSync, envObj, explicitPath) {
   if (typeof explicitPath === 'string' && safeExists(existsSync, explicitPath.trim())) return explicitPath.trim();
   try {
-    const { stdout } = await runExecFile(execFileImpl, 'where.exe', ['ffmpeg'], { timeout: 4000 });
+    const { stdout } = await runExecWeFile(execFileImpl, 'where.exe', ['ffmpeg'], { timeout: 4000 });
     for (const line of String(stdout || '').split(/\r?\n/)) {
       if (safeExists(existsSync, line.trim())) return line.trim();
     }
@@ -165,7 +163,7 @@ export async function probeFfmpegCapabilities(ffmpegExe, execFileImpl = execFile
   if (!ffmpegExe) return { encoders, preferredEncoder: null, captureModes };
   const probe = async (flag) => {
     try {
-      const result = await runExecFile(execFileImpl, ffmpegExe, ['-hide_banner', flag], { timeout: 6000 });
+      const result = await runExecWeFile(execFileImpl, ffmpegExe, ['-hide_banner', flag], { timeout: 6000 });
       return `${result.stdout}\n${result.stderr}`;
     } catch { return ''; }
   };

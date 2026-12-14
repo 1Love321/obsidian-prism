@@ -2116,12 +2116,95 @@ test('Codex P2-6/P2-7/P2-9/P2-10/P2-11 回归: toBlob 取消零泄漏+5区隔离
     livingCtl.teardownAll(true);
   }
 
-  // 3) P2-10: 最大化侧栏 AUX Mica 选择器、规则覆盖与全部 CSS calc(+ ) 空格
-  assert.ok(micaMod.MICA_SHELL_SELS[2].includes('[data-side-panel-maximized] [data-side-panel-body]'));
-  const maxRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('var(--ag-wp-mica-aux,none)') && r.includes('[data-side-panel-maximized] [data-side-panel-body]'));
-  assert.ok(maxRule, 'Mica AUX rule must cover [data-side-panel-maximized] [data-side-panel-body]');
+  // 3) Issue #350: 最大化侧栏解耦 AUX Mica 防止切换重采样闪烁，首页卡解耦 input Mica，并保留全部 CSS calc(+ ) 空格
+  assert.equal(micaMod.MICA_SHELL_SELS[2].includes('[data-side-panel-maximized]'), false, 'MICA_SHELL_SELS[2] must exclude maximized side panel to avoid union-crop resample flicker');
+  assert.equal(micaMod.MICA_SHELL_SELS[3].includes('.ag-cs-home-panel'), false, 'MICA_SHELL_SELS[3] must exclude .ag-cs-home-panel so Home card never shares squished input crop');
+  const maxOpaqueRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('[data-side-panel-maximized] [data-side-panel-body]{background:rgba(') && r.includes('max(.92,min(.96,'));
+  assert.ok(maxOpaqueRule, 'Maximized side panel must use high-opacity (0.92..0.96) backdrop without var(--ag-wp-mica-aux)');
   const calcMatches = opticsCss.WALLPAPER_CSS.match(/calc\([^)]+\)/g) || [];
   for (const expr of calcMatches) {
     assert.equal(/\S\+\S|\+\S|\S\+/.test(expr), false, `CSS calc binary + must preserve spaces on both sides: ${expr}`);
+  }
+});
+
+test('Issue #350 (Bug 1 & Bug 2): Home panel Mica decoupling, maximized side panel anti-bleed/anti-flicker, and Eco zero-blur', () => {
+  const micaMod = require(path.join(ROOT, 'vendor', 'wallpaper', 'mica-sampler.js'));
+
+  // 1) CSS contracts: .ag-cs-home-panel keeps frosted glass in default wallpaper (0 --ag-wp-mica-input), still downgrades to zero-blur in Eco
+  const micaZeroBlurRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('[data-split-panes] [data-tiling-pane]') && r.includes('backdrop-filter:none !important;'));
+  assert.ok(micaZeroBlurRule && !micaZeroBlurRule.includes('.ag-cs-home-panel'), 'WP_MICA_ALL zero-blur/100%-stretch rule must exclude .ag-cs-home-panel');
+  const micaInputRule = opticsSurfaces.SURFACE_CSS_RULES.find((r) => r.includes('var(--ag-wp-mica-input,none)'));
+  assert.ok(micaInputRule && !micaInputRule.includes('.ag-cs-home-panel'), 'WP_MICA_D --ag-wp-mica-input rule must exclude .ag-cs-home-panel');
+  assert.ok(
+    opticsCss.WALLPAPER_CSS.includes('.ag-cs-home-panel{background:rgba(var(--ag-wp-glass-rgb,22,26,36),var(--ag-wp-glass-aux-a,.72))!important;backdrop-filter:var(--ag-wp-glass-flt,blur('),
+    '.ag-cs-home-panel must retain undistorted frosted-glass surface in default wallpaper mode'
+  );
+  const ecoZeroBlurRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('[data-ag-cs-perf-mode="performance"]') && r.includes('.ag-cs-home-panel') && r.includes('backdrop-filter:none !important;'));
+  assert.ok(ecoZeroBlurRule && ecoZeroBlurRule.includes('[data-side-panel-maximized] [data-side-panel-body]'), 'Eco/motion="off" zero-blur guardrail must cover both .ag-cs-home-panel and maximized side panel');
+
+  // 2) Maximized side panel anti-bleed opacity (>= 0.92..0.96, zero-blur in Mica via WP_MICA_ALL) + AUX 0 transition:background flicker
+  const auxStructRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('[data-testid="aux-pane-split"]>div:last-child{border-left:1px solid'));
+  assert.ok(auxStructRule && !auxStructRule.includes('transition:background'), 'AUX structural rule must not animate transition:background on maximize/restore toggle');
+  const maxNonMicaRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('[data-side-panel-maximized] [data-side-panel-body]{background:rgba('));
+  assert.ok(maxNonMicaRule && maxNonMicaRule.includes('max(.92,min(.96,'), 'Maximized side panel must enforce >=0.92..0.96 backdrop opacity to prevent bleed-through');
+  const micaAuxRule = opticsStages.STAGE_CSS_RULES.find((r) => r.includes('var(--ag-wp-mica-aux,none)'));
+  assert.ok(micaAuxRule && !micaAuxRule.includes('[data-side-panel-maximized]'), 'Mica AUX crop rule must never apply --ag-wp-mica-aux onto maximized side panel');
+
+  // 3) Runtime static IMG bake: Home screen with BOTH .surface-composer-card and .ag-cs-home-panel + maximized side panel
+  const { doc } = createCanvasDom();
+  doc.hidden = false; doc.hasFocus = () => true;
+  const shells = mountFiveMicaShells(doc);
+  const homePanel = doc.createElement('section');
+  homePanel.className = 'ag-cs-home-panel';
+  homePanel.getBoundingClientRect = () => ({ left: 260, top: 96, right: 780, bottom: 520, width: 520, height: 424 });
+  shells.inputEl.getBoundingClientRect = () => ({ left: 260, top: 760, right: 1028, bottom: 860, width: 768, height: 100 });
+  shells.auxChild.getBoundingClientRect = () => ({ left: 1500, top: 30, right: 1920, bottom: 1080, width: 420, height: 1050 });
+  const maxWrap = doc.createElement('div');
+  maxWrap.setAttribute('data-side-panel-maximized', 'true');
+  const maxBody = doc.createElement('div');
+  maxBody.setAttribute('data-side-panel-body', 'true');
+  maxBody.getBoundingClientRect = () => ({ left: 0, top: 30, right: 1920, bottom: 1080, width: 1920, height: 1050 });
+  maxWrap.appendChild(maxBody);
+  doc.body.appendChild(homePanel);
+  doc.body.appendChild(maxWrap);
+
+  const origCreateEl = doc.createElement.bind(doc);
+  const zoneCropSizes = [];
+  let blobSeq = 0;
+  doc.createElement = (tag) => {
+    const el = origCreateEl(tag);
+    if (tag === 'canvas') {
+      el.toBlob = (cb, mime) => { zoneCropSizes.push({ w: el.width, h: el.height }); cb({ type: mime || 'image/webp' }); };
+    }
+    return el;
+  };
+  const fakeWin = {
+    innerWidth: 1920, innerHeight: 1080,
+    Date: { now: () => 5000 },
+    URL: { createObjectURL: () => `blob:mica-350-${++blobSeq}`, revokeObjectURL: () => {} },
+    addEventListener: () => {}, removeEventListener: () => {},
+  };
+  const imgEl = { tagName: 'IMG', src: 'file:///home.jpg', currentSrc: 'file:///home.jpg', complete: true, naturalWidth: 1920, naturalHeight: 1080 };
+  const ctl = micaMod.createMicaSamplerController({
+    win: fakeWin, doc,
+    isDestroyed: () => false, isEnabled: () => true, isBrowserHoleActive: () => false,
+    getActiveSlot: () => ({ vibe: 'static', advanced: {} }),
+    getMediaEl: () => imgEl, getMediaTag: () => 'IMG', getRenderMode: () => 'http',
+    getIsLivePaused: () => false, isLiveSceneWorkerMica: () => false,
+    isPeekOrSplitActive: () => false, isReducedMotion: () => false, isEcoMode: () => false,
+    isStreamActive: () => false, getLastInputAt: () => ({ scrollAt: 0, keyAt: 0 }),
+  });
+  try {
+    ctl.syncMicaLoop();
+    assert.equal(homePanel.style.getPropertyValue('--ag-wp-mica-input'), '', '.ag-cs-home-panel must NEVER receive --ag-wp-mica-input');
+    assert.match(shells.inputEl.style.getPropertyValue('--ag-wp-mica-input'), /^url\("blob:mica-350-\d+"\)$/, 'Composer card still receives its own crisp --ag-wp-mica-input');
+    assert.equal(maxBody.style.getPropertyValue('--ag-wp-mica-aux'), '', 'Maximized side panel body must NEVER receive --ag-wp-mica-aux');
+    assert.match(shells.auxChild.style.getPropertyValue('--ag-wp-mica-aux'), /^url\("blob:mica-350-\d+"\)$/, 'Normal AUX pane still receives its crisp --ag-wp-mica-aux');
+    // At scale=0.5 (960x540), composer crop height must stay ~50px (100*0.5), NOT stretched to union height ~382px ((860-96)*0.5)
+    assert.ok(zoneCropSizes[3] && zoneCropSizes[3].h <= 60, `Composer crop height must match composer only (~50px), not union with home panel (got ${zoneCropSizes[3]?.h})`);
+    // At scale=0.5, AUX crop width must stay ~210px (420*0.5), NOT stretched to full viewport 960px by maximized side panel
+    assert.ok(zoneCropSizes[2] && zoneCropSizes[2].w <= 240, `AUX crop width must match AUX pane only (~210px), not union with maximized side panel (got ${zoneCropSizes[2]?.w})`);
+  } finally {
+    ctl.stopMica(true);
   }
 });

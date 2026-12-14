@@ -739,10 +739,11 @@ test('6. conv-aura settles cleanly to 0fps after complete, unfocused/hidden long
   });
 
   try {
+    html.setAttribute('data-ag-cs-perf-mode', 'performance');
     ctl.sync();
     const inst = ctl.getInstance();
     clock.advance(1400, 16);
-    assert.equal(inst.sleeping, true, 'Initial idle must settle to sleep');
+    assert.equal(inst.sleeping, true, 'Initial idle in performance mode must settle to sleep');
 
     // A) Short run -> complete -> settles directly to idle sleep without 1200ms extra idle tail
     conv1.appendChild(runMark);

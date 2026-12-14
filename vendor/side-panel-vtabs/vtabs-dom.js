@@ -16,18 +16,20 @@
     const stripOrBodySel = `${hostSel.sidePanelStrip}, ${hostSel.sidePanelBody}`;
     const specialSurfaceSel = `${hostSel.sidePanelStrip}, ${hostSel.browserHoleContainer}`;
 
+    // skip 三态（Set / Array / 单节点）统一遍历判别，消除两份重复的盒尺寸/排除辅助
+    function eachSkip(skip, probe) {
+      if (skip instanceof Set || Array.isArray(skip)) { for (const s of skip) if (s && probe(s)) return true; return false; }
+      return Boolean(skip) && probe(skip);
+    }
+
     function isExcluded(el, skip) {
       if (!el || !skip) return false;
-      if (skip instanceof Set) { for (const s of skip) if (s && (el === s || s.contains?.(el))) return true; return false; }
-      if (Array.isArray(skip)) { for (let i = 0; i < skip.length; i++) { const s = skip[i]; if (s && (el === s || s.contains?.(el))) return true; } return false; }
-      return el === skip || Boolean(skip.contains?.(el));
+      return eachSkip(skip, (s) => el === s || Boolean(s.contains?.(el)));
     }
 
     function isOrContainsAny(el, skip) {
       if (!el || !skip) return false;
-      if (skip instanceof Set) { for (const s of skip) if (s && (el === s || el.contains?.(s))) return true; return false; }
-      if (Array.isArray(skip)) { for (let i = 0; i < skip.length; i++) { const s = skip[i]; if (s && (el === s || el.contains?.(s))) return true; } return false; }
-      return el === skip || Boolean(el.contains?.(skip));
+      return eachSkip(skip, (s) => el === s || Boolean(el.contains?.(s)));
     }
 
     function getBtnHint(btn) {
@@ -62,9 +64,10 @@
       const cl = el.classList;
       if (
         cl?.contains?.('ag-cs-vtabs-head') || cl?.contains?.('ag-cs-vtabs-toggle') ||
-        cl?.contains?.('ag-cs-vtabs-hover-btn') || cl?.contains?.('ag-cs-vtabs-sash') ||
-        cl?.contains?.('ag-cs-vtabs-sash-line') || cl?.contains?.('ag-cs-vtabs-glide-bar') ||
-        cl?.contains?.('ag-cs-vtabs-ord')
+        cl?.contains?.('ag-cs-vtabs-sash') || cl?.contains?.('ag-cs-vtabs-sash-line') ||
+        cl?.contains?.('ag-cs-vtabs-glide-bar') || cl?.contains?.('ag-cs-vtabs-ord') ||
+        cl?.contains?.('ag-cs-vtabs-sem-icon') || cl?.contains?.('ag-cs-vtabs-dup-badge') ||
+        cl?.contains?.('ag-cs-vtabs-ctx-menu')
       ) return true;
       return Boolean(el.closest?.(OWNED_CLOSEST_SEL));
     }
@@ -319,22 +322,22 @@
       return resolveHostTopRightCluster(host, doc).present;
     }
 
-    function readElementBoxWidth(el) {
+    // 盒尺寸读数收口：rect 优先、client 兜底，>0 才采信（width / height 共用同一条判别链）
+    function readElementBoxSize(el, rectKey, clientKey) {
       if (!el) return 0;
-      const rectW = Number(safe(() => el.getBoundingClientRect?.()?.width));
-      if (Number.isFinite(rectW) && rectW > 0) return rectW;
-      const clientW = Number(el.clientWidth);
-      return Number.isFinite(clientW) && clientW > 0 ? clientW : 0;
+      const rectVal = Number(safe(() => el.getBoundingClientRect?.()?.[rectKey]));
+      if (Number.isFinite(rectVal) && rectVal > 0) return rectVal;
+      const clientVal = Number(el[clientKey]);
+      return Number.isFinite(clientVal) && clientVal > 0 ? clientVal : 0;
+    }
+
+    function readElementBoxWidth(el) {
+      return readElementBoxSize(el, 'width', 'clientWidth');
     }
 
     function readElementBoxHeight(el) {
-      if (!el) return 0;
-      const rectH = Number(safe(() => el.getBoundingClientRect?.()?.height));
-      if (Number.isFinite(rectH) && rectH > 0) return rectH;
-      const clientH = Number(el.clientHeight);
-      return Number.isFinite(clientH) && clientH > 0 ? clientH : 0;
+      return readElementBoxSize(el, 'height', 'clientHeight');
     }
-
     // @host-compat: resolve read-only ResizeObserver clip target (.agy-sheet / [data-split-sized] parent / aux-pane-split)
     function findClipTarget(host) {
       if (!host) return null;

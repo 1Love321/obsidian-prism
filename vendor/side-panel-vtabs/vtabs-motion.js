@@ -6,6 +6,7 @@
     const {
       CAUSTIC_DURATION_MS,
       GLIDE_SAFETY_MS,
+      ATTR_RUNNING,
       safe,
       isFn,
       ga,
@@ -14,10 +15,11 @@
       ra,
       setAttrIfChanged,
       qa,
-      markOwned,
+      ownedEl,
       removeEl,
       findTabIconTarget,
       detectBtwRunning,
+      detectSubagentRunning,
     } = ns;
 
     function createVtabsMotionManager(ctx) {
@@ -69,7 +71,7 @@
           if (strays[i] !== glideBarEl) removeEl(strays[i]);
         }
         if (!glideBarEl) {
-          const bar = markOwned(doc.createElement('div'), false);
+          const bar = ownedEl(doc, 'div');
           bar.className = 'ag-cs-vtabs-glide-bar';
           sa(bar, 'aria-hidden', 'true');
           if (bar.style) bar.style.opacity = '0';
@@ -325,7 +327,7 @@
       }
 
       function processTabBtwState(info, opts) {
-        const { tab, matchedRedux, cat, sqCascadeId, stableId, runKey, active } = info;
+        const { tab, matchedRedux, cat, sqCascadeId, stableId, runKey, active, role } = info;
         const {
           reduxState,
           body,
@@ -342,6 +344,13 @@
           if (!stableId) btwRunMap.delete(tab);
         }
         lastTabIdentityByEl.set(tab, { cat, stableId });
+
+        // 全子代理运行态轻呼吸点：完成或待命立即熄灭
+        if (role) {
+          const running = Boolean(safe(() => detectSubagentRunning(tab, matchedRedux, ctx.doc)));
+          if (running) setAttrIfChanged(tab, ATTR_RUNNING, '1');
+          else if (ha(tab, ATTR_RUNNING)) ra(tab, ATTR_RUNNING);
+        } else if (ha(tab, ATTR_RUNNING)) ra(tab, ATTR_RUNNING);
 
         if (cat !== 'btw') {
           clearTabCausticAndReady(tab);
@@ -416,6 +425,9 @@
         }
         for (const t of Array.from(readyTabs)) {
           if (!currentTabEls.has(t)) readyTabs.delete(t);
+        }
+        for (const t of Array.from(lastTabIdentityByEl.keys())) {
+          if (!currentTabEls.has(t) && ha(t, ATTR_RUNNING)) ra(t, ATTR_RUNNING);
         }
       }
 

@@ -36,6 +36,8 @@
       sbApB: 906,
       sbApH: 108,
       plaqueLeft: 272,
+      convInputTop: 0,
+      convInputHeight: 0,
     };
   }
 
@@ -73,6 +75,8 @@
     'sbApB',
     'sbApH',
     'plaqueLeft',
+    'convInputTop',
+    'convInputHeight',
   ];
 
   function haveLayoutMetricsChanged(prev, next) {
@@ -226,6 +230,8 @@
       }
     }
 
+    const convInputTop = convInputRect && Number.isFinite(convInputRect.top) ? Math.round(convInputRect.top) : 0;
+    const convInputHeight = convInputRect && Number.isFinite(convInputRect.height) ? Math.round(convInputRect.height) : 0;
     const metrics = {
       scene,
       narrow,
@@ -248,6 +254,8 @@
       sbApB,
       sbApH,
       plaqueLeft,
+      convInputTop,
+      convInputHeight,
     };
     if (observerCtx && observerCtx.prevMetrics) {
       Object.defineProperty(metrics, '_changed', {

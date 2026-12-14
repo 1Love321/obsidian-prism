@@ -1054,7 +1054,7 @@ test('style.css enforces GPU compositor offloading, dual daylight presets (Cryst
   assert.equal(css.includes('ag-cs-pill-breath'), false, 'Expensive filter:brightness pill-breath loop must be removed');
 
   // 3) 关键特异性与防黑边防线（滚动视口禁用全屏离屏 mask-image 解锁 GPU 合成快速滚动）+ warm/claude 暖调同享 + .ag-prism-thought-raw-toggle 零闪烁保护
-  assert.ok(css.includes('[data-testid="autoscroll-viewport"]{-webkit-mask-image:none !important;mask-image:none !important;}'));
+  assert.ok(css.includes('[data-testid="autoscroll-viewport"]{-webkit-mask-image:none!important;mask-image:none!important}'));
   assert.ok(css.includes('&[data-ag-cs-style][data-ag-cs-style] [data-testid="thinking-collapsible-trigger"]+div{'));
   assert.ok(css.includes('&[data-ag-cs-style][data-ag-cs-style] [data-testid="thinking-collapsible-trigger"][aria-expanded="true"]+div{'));
   assert.ok(css.includes('[data-ag-cs-palette="warm"]'));
@@ -1417,7 +1417,7 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle
       runGuardedMut(fn) { return fn(); },
     });
 
-    // 1) Mounts in idle -> settles to true 0fps after 1200ms (and ignores redundant sync() calls while settled!)
+    // 1) Mounts in idle -> balanced + ultra stays gently breathing at low Hz (zero 300Hz rAF spin), while performance mode settles to true 0fps after 1200ms!
     ctl.sync();
     const inst = ctl.getInstance();
     assert.ok(inst);
@@ -1425,7 +1425,20 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle
     assert.equal(inst.sleeping, false);
 
     advanceSimulated300Hz(1300);
-    assert.equal(inst.sleeping, true, 'Idle aura must enter 0fps sleep after 1200ms');
+    assert.equal(inst.sleeping, false, 'Balanced + ultra focused idle aura must stay gently breathing (#213)');
+    assert.equal(rafQueue.size, 0, 'Low-Hz idle micro-motion must pace via timer, not spin rAF at 300Hz');
+    assert.equal(timerQueue.size, 1);
+
+    const drawsBefore1sIdle = gpuDraws;
+    advanceSimulated300Hz(1000);
+    const idleDrawsIn1s = gpuDraws - drawsBefore1sIdle;
+    assert.ok(idleDrawsIn1s >= 14 && idleDrawsIn1s <= 21, `Balanced idle micro-motion must stay low-Hz (~15-19fps on 300Hz), got ${idleDrawsIn1s}`);
+
+    // Switching to performance mode immediately settles idle to true 0fps sleep (and redundant sync() draws 0 frames)
+    globalThis.document.documentElement.setAttribute('data-ag-cs-perf-mode', 'performance');
+    ctl.sync();
+    advanceSimulated300Hz(1300);
+    assert.equal(inst.sleeping, true, 'Performance mode idle aura must enter 0fps sleep after 1200ms');
     assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
     assert.equal(rafQueue.size, 0);
     assert.equal(timerQueue.size, 0);
@@ -1435,7 +1448,11 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle
       nowMs += 50;
       ctl.sync();
     }
-    assert.equal(gpuDraws, drawsAtIdleSleep, 'Redundant sync() must NOT wake settled 0fps idle aura');
+    assert.equal(gpuDraws, drawsAtIdleSleep, 'Redundant sync() must NOT wake settled 0fps idle aura in performance mode');
+
+    // Restore balanced mode for subsequent lifecycle tests
+    globalThis.document.documentElement.setAttribute('data-ag-cs-perf-mode', 'balanced');
+    ctl.sync();
 
     // 2) Split-Rate 300Hz running throttle: 'native' (minGap 0) is VSync-paced at the same ~60fps as explicit targetFps (instead of 300fps, and no longer a jittery ~30fps setTimeout path)
     runningDomActive = true;
@@ -1469,14 +1486,14 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle
     advanceSimulated300Hz(3000);
     assert.equal(gpuDraws, drawsDuringUnfocusedHold, '0 extra frames while holding unfocused completion afterglow');
 
-    // User moves pointer back into window -> fades out over 600ms and sleeps at 0fps
+    // User moves pointer back into window -> fades out over 600ms and resumes gentle breathing in balanced mode
     windowFocused = true;
     const returnFn = winListeners.get('pointermove') || winListeners.get('focus');
     assert.ok(returnFn, 'Expected one-shot focus/pointermove wake listener');
     returnFn();
     advanceSimulated300Hz(700);
     assert.equal(inst.phase, 'idle');
-    assert.equal(inst.sleeping, true);
+    assert.equal(inst.sleeping, false);
 
     // 4) awaiting-decision (ask_question takeover card) -> 1.6s warm amber breath then freezes at 0fps static snapshot!
     decisionDomActive = true;
@@ -1497,13 +1514,13 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle
     ctl.sync();
     assert.equal(gpuDraws, drawsWhileWaitingUser, 'Must draw 0 extra frames while user deliberates on ask_question');
 
-    // User answers ask_question -> clears cleanly back to 0fps
+    // User answers ask_question -> clears cleanly back to gentle idle breathing in balanced mode
     decisionDomActive = false;
     nowMs += 250;
     ctl.sync();
     advanceSimulated300Hz(1700);
     assert.equal(inst.phase, 'idle');
-    assert.equal(inst.sleeping, true);
+    assert.equal(inst.sleeping, false);
 
     // 5) error-halted -> 900ms muted coral inward convergence then clears to 0fps!
     const clearsBeforeErr = clearCount;
@@ -3134,36 +3151,43 @@ test('Module 1 v10 idle 0fps sleep (including quality + ultra): strict 0fps sett
       runGuardedMut: (fn) => fn(),
     });
 
-    // 1. Default balanced + ultra: settles into 0fps sleep after IDLE_MS (1200ms)
+    // 1. Default balanced + ultra: stays gently breathing past IDLE_MS via low-Hz timer (0 rAF spin)
     ctrl.sync();
     const inst = ctrl.getInstance();
     assert.equal(inst.phase, 'idle');
     assert.equal(inst.sleeping, false);
     fakeNow += 1300;
+    timers.length = 0;
+    rafCount = 0;
     ctrl.wake(true);
-    assert.equal(inst.sleeping, true, 'balanced + ultra must enter 0fps sleep after 1200ms idle');
-    assert.equal(inst.sleepReason, 'settled');
-    assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
+    assert.equal(inst.sleeping, false, 'balanced + ultra focused idle must stay gently breathing (#213)');
+    assert.equal(rafCount, 0, 'idle balanced + ultra must pace via timer (0 rAF spin)');
+    assert.equal(timers.length, 1, 'idle balanced + ultra must arm 1 low-Hz timer');
 
-    // 2. quality + standard (non-ultra): remains 0fps settled sleep
+    // 2. quality + standard / quality + ultra: stays gently breathing via low-Hz timer (0 rAF spin)
     htmlAttrs['data-ag-cs-perf-mode'] = 'quality';
     htmlAttrs['data-ag-cs-motion'] = 'standard';
-    ctrl.sync();
-    assert.equal(inst.sleeping, true, 'quality + standard must stay in 0fps settled sleep');
-    assert.equal(inst.sleepReason, 'settled');
+    timers.length = 0;
+    rafCount = 0;
+    fakeNow += 100;
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, false, 'quality + standard focused idle must stay gently breathing');
+    assert.equal(rafCount, 0, 'idle quality + standard must schedule 0 rAF');
+    assert.equal(timers.length, 1, 'idle quality + standard must arm 1 low-Hz timer');
 
-    // 3. quality + ultra: MUST ALSO stay in strict 0fps settled sleep when idle (no background 30fps GPU spin)
+    // 3. performance + ultra: strict 0fps settled sleep after 1200ms idle (0 timers, 0 rAF)
+    htmlAttrs['data-ag-cs-perf-mode'] = 'performance';
     htmlAttrs['data-ag-cs-motion'] = 'ultra';
     timers.length = 0;
     calls.length = 0;
     rafCount = 0;
     fakeNow += 100;
-    ctrl.sync();
-    assert.equal(inst.sleeping, true, 'quality + ultra must remain in strict 0fps settled sleep when idle');
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, true, 'performance + ultra must enter strict 0fps settled sleep when idle');
     assert.equal(inst.sleepReason, 'settled');
     assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
-    assert.equal(rafCount, 0, 'idle quality + ultra must schedule 0 rAF');
-    assert.equal(timers.length, 0, 'idle quality + ultra must schedule 0 timers');
+    assert.equal(rafCount, 0, 'idle performance + ultra must schedule 0 rAF');
+    assert.equal(timers.length, 0, 'idle performance + ultra must schedule 0 timers');
 
     // Theme refresh while settled paints 1 static horizon snapshot and stays 0fps settled
     calls.length = 0;
@@ -3173,28 +3197,28 @@ test('Module 1 v10 idle 0fps sleep (including quality + ultra): strict 0fps sett
     ctrl.refreshTheme();
     assert.equal(calls.length, 1, 'refreshTheme while settled must paint exactly 1 updated static frame');
     assert.equal(calls[0].still, true, 'settled refreshTheme must preserve static horizon base snapshot');
-    assert.equal(inst.sleeping, true, 'refreshTheme while idle must return directly to 0fps settled sleep');
+    assert.equal(inst.sleeping, true, 'refreshTheme while idle in performance mode must return directly to 0fps settled sleep');
     assert.equal(timers.length, 0);
     assert.equal(rafCount, 0);
 
-    // 4. triggerStart() in quality + ultra wakes immediately on frame 1, then settles cleanly to 0fps once back to idle
+    // 4. triggerStart() in performance + ultra wakes immediately on frame 1, then settles cleanly to 0fps once back to idle
     calls.length = 0;
     timers.length = 0;
     rafCount = 0;
     fakeNow += 100;
     ctrl.triggerStart();
     assert.equal(inst.phase, 'start');
-    assert.equal(inst.sleeping, false, 'triggerStart in quality + ultra must wake immediately on frame 1');
+    assert.equal(inst.sleeping, false, 'triggerStart in performance + ultra must wake immediately on frame 1');
     assert.equal(inst.host.hasAttribute('data-aura-sleep'), false);
     assert.ok(calls.length >= 1 && calls[calls.length - 1].still === false, 'start phase must render active flow frame');
 
     // Window blur -> immediate 0fps sleep even while active
     emitL(winListeners, 'blur');
-    assert.equal(inst.sleeping, true, 'window blur must immediately trigger 0fps sleep in quality+ultra');
+    assert.equal(inst.sleeping, true, 'window blur must immediately trigger 0fps sleep');
     assert.equal(inst.sleepReason, 'hidden');
     assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
 
-    // Focus back after start elapsed -> transitions to idle, then settles cleanly at 0fps after IDLE_MS (1200ms)
+    // Focus back after start elapsed -> transitions to idle, then settles cleanly at 0fps after IDLE_MS (1200ms) in performance mode
     fakeNow += 4000;
     emitL(winListeners, 'focus');
     assert.equal(inst.phase, 'idle');
@@ -3202,15 +3226,15 @@ test('Module 1 v10 idle 0fps sleep (including quality + ultra): strict 0fps sett
     timers.length = 0;
     rafCount = 0;
     ctrl.wake(true);
-    assert.equal(inst.sleeping, true, 'idle quality + ultra must settle directly at 0fps after IDLE_MS');
+    assert.equal(inst.sleeping, true, 'idle performance + ultra must settle directly at 0fps after IDLE_MS');
     assert.equal(inst.sleepReason, 'settled');
     assert.equal(timers.length, 0);
     assert.equal(rafCount, 0);
 
-    // 5. document.hidden -> immediate 0fps sleep + VRAM backing release; visible -> restores static snapshot & stays 0fps settled
+    // 5. document.hidden -> immediate 0fps sleep + VRAM backing release; visible -> restores static snapshot & stays 0fps settled in performance mode
     docStub.hidden = true;
     emitL(docListeners, 'visibilitychange');
-    assert.equal(inst.sleeping, true, 'document.hidden must immediately sleep in quality+ultra');
+    assert.equal(inst.sleeping, true, 'document.hidden must immediately sleep');
     assert.equal(inst.backingReleased, true, 'document.hidden must release backing store');
     docStub.hidden = false;
     fakeNow += 500;
@@ -3220,7 +3244,7 @@ test('Module 1 v10 idle 0fps sleep (including quality + ultra): strict 0fps sett
     emitL(docListeners, 'visibilitychange');
     assert.equal(inst.backingReleased, false, 'returning visible must restore backing store');
     assert.ok(calls.length >= 1, 'returning visible must repaint static horizon glow');
-    assert.equal(inst.sleeping, true, 'returning visible while idle must settle at 0fps');
+    assert.equal(inst.sleeping, true, 'returning visible while idle in performance mode must settle at 0fps');
     assert.equal(inst.sleepReason, 'settled');
     assert.equal(timers.length, 0);
 
@@ -3233,7 +3257,7 @@ test('Module 1 v10 idle 0fps sleep (including quality + ultra): strict 0fps sett
     ambientVal = 1;
     fakeNow += 100;
     ctrl.setAmbientIntensity(1);
-    assert.equal(inst.sleeping, true, 'restoring ambient while already idle > 1200ms repaints and returns to 0fps settled sleep');
+    assert.equal(inst.sleeping, true, 'restoring ambient while already idle > 1200ms in performance mode repaints and returns to 0fps settled sleep');
     assert.equal(inst.sleepReason, 'settled');
 
     ctrl.unmount();

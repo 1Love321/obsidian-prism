@@ -5,12 +5,14 @@
 
   function init(ns) {
     const {
-      HOST_SEL, ATTR_ACTION, ATTR_PINNED, ATTR_CLOSE_WRAP, ATTR_CLOSE_READY, ATTR_TOP_CLUSTER, SVG_NS,
+      HOST_SEL, ATTR_ACTION, ATTR_PINNED, ATTR_CLOSE_WRAP, ATTR_CLOSE_READY, ATTR_TOP_CLUSTER,
+      ATTR_ROLE, ATTR_DUP_ORD, ATTR_NATIVE_ICON_HIDDEN, ATTR_RUNNING, TONE_SLOTS, BASE_TONE_SLOTS,
+      SUBAGENT_TAB_ID_RE, PLAIN_FILE_EXT_RE, ROLE_DIRECTOR_RE, ROLE_AUDIT_RE, ROLE_ENG_RE,
       CLOSE_HINT_RE, UNPIN_HINT_RE, PIN_HINT_RE, NON_CLOSE_BTN_RE, CLOSE_GLYPH_RE, LABEL_HINT_RE, META_HINT_RE,
       CAT_BTW_RE, CAT_BTW_ICON_RE, CAT_BROWSER_RE, CAT_BROWSER_ICON_RE, CAT_DIFF_RE,
       CAT_DIFF_ICON_RE, CAT_TERM_RE, CAT_TERM_ICON_RE, CAT_DOC_RE, CAT_DOC_ICON_RE,
       CAT_PLUGIN_RE, CAT_PLUGIN_ICON_RE,
-      isFn, ga, ha, sa, ra, qs, qa, tagU, isEl, clsOf, markOwned, removeEl,
+      isFn, ga, ha, sa, ra, setAttrIfChanged, qs, qa, tagU, isEl, clsOf, markOwned, ownedEl, removeEl, svgEl, svgRoot,
       isExcluded, isOrContainsAny, getBtnHint, isOwnNode, getTabId,
     } = ns;
     const hostSel = HOST_SEL || {};
@@ -160,16 +162,17 @@
       return false;
     }
 
+    // 语义图标锚点：始终解析到原生图标本体（svg / img），而非 [data-ag-vtabs-icon="1"] 包裹容器。
+    // 否则二次同步时容器已带标，会把语义图标插到容器外侧（与被隐藏的原生图标不同父）造成漂移。
     function findTabIconTarget(tab, skip) {
-      const wrapped = qs(tab, '[data-ag-vtabs-icon="1"]');
-      if (wrapped && !isOwnNode(wrapped)) return wrapped;
       const icons = qa(tab, 'svg, img');
       for (let i = 0; i < icons.length; i++) {
         const ic = icons[i];
         if (isOwnNode(ic) || isExcluded(ic, skip)) continue;
         return ic;
       }
-      return null;
+      const wrapped = qs(tab, '[data-ag-vtabs-icon="1"]');
+      return wrapped && !isOwnNode(wrapped) ? wrapped : null;
     }
 
     function containsIconOrButton(el, skip) {
@@ -248,6 +251,9 @@
       const combined = `${ga(tab, 'data-testid') || ''} ${ga(tab, 'aria-label') || ''} ${effTabId} ${ga(tab, 'id') || ''} ${visibleText || ''}`.trim();
       const iconHints = collectIconHints(tab, skip);
       if (CAT_BTW_RE.test(combined) || CAT_BTW_ICON_RE.test(iconHints)) return 'btw';
+      // 真实子代理标签（subagent_convo__* / subagent-* / swarm-*）最高优先级锁定 plugin，
+      // 绝不被标题里的 diff/审查/文档/npm 等字样抢占退回宿主双圆图标
+      if (SUBAGENT_TAB_ID_RE.test(effTabId) && !PLAIN_FILE_EXT_RE.test(effTabId)) return 'plugin';
       if (CAT_BROWSER_RE.test(combined) || CAT_BROWSER_ICON_RE.test(iconHints)) return 'browser';
       if (CAT_DIFF_RE.test(combined) || CAT_DIFF_ICON_RE.test(iconHints)) return 'diff';
       if (CAT_TERM_RE.test(combined) || CAT_TERM_ICON_RE.test(iconHints)) return 'term';
@@ -262,7 +268,7 @@
       for (let i = 1; i < existing.length; i++) removeEl(existing[i]);
       const txt = `#${ord}`;
       if (!chip) {
-        chip = markOwned(doc.createElement('span'), false);
+        chip = ownedEl(doc, 'span');
         chip.className = 'ag-cs-vtabs-ord';
         sa(chip, 'aria-hidden', 'true');
         chip.textContent = txt;
@@ -279,48 +285,170 @@
       qa(tab, '.ag-cs-vtabs-ord').forEach(removeEl);
     }
 
+    // 唯一折叠/展开键：双折箭 + 极细停靠轨道线（严禁任何 <rect> 外框，避免与宿主方框按钮混淆）
+    const TOGGLE_ICON_SPEC = {
+      expanded: {
+        rail: { x1: '13.5', y1: '3.5', x2: '13.5', y2: '12.5', opacity: '0.72' },
+        arrows: ['3 4.5 6.5 8 3 11.5', '7.5 4.5 11 8 7.5 11.5'],
+      },
+      collapsed: {
+        rail: { x1: '2.5', y1: '3.5', x2: '2.5', y2: '12.5', opacity: '0.72' },
+        arrows: ['8.5 4.5 5 8 8.5 11.5', '13 4.5 9.5 8 13 11.5'],
+      },
+    };
+
     function buildToggleIcon(doc, collapsed) {
       if (!doc || !isFn(doc.createElementNS)) {
         const sp = doc.createElement('span');
         sa(sp, 'aria-hidden', 'true');
-        return { svg: sp, arrow: null };
+        return { svg: sp, rail: null, arrows: [] };
       }
-      const mkSvg = (tag, attrs) => {
-        const n = doc.createElementNS(SVG_NS, tag);
-        for (const [k, v] of Object.entries(attrs)) sa(n, k, v);
-        return n;
-      };
-      const svg = mkSvg('svg', {
-        width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
-        'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
-      });
-      svg.appendChild(mkSvg('rect', { x: '2', y: '2.5', width: '12', height: '11', rx: '2' }));
-      svg.appendChild(mkSvg('line', { x1: '10', y1: '2.5', x2: '10', y2: '13.5' }));
-      const arrow = mkSvg('polyline', { points: collapsed ? '7.2 6.2 5.2 8 7.2 9.8' : '5.2 6.2 7.2 8 5.2 9.8' });
-      svg.appendChild(arrow);
-      return { svg, arrow };
+      const spec = collapsed ? TOGGLE_ICON_SPEC.collapsed : TOGGLE_ICON_SPEC.expanded;
+      const svg = svgRoot(doc, 15);
+      const rail = svgEl(doc, 'line', spec.rail);
+      svg.appendChild(rail);
+      const arrows = [];
+      for (let i = 0; i < spec.arrows.length; i++) {
+        const pl = svgEl(doc, 'polyline', { points: spec.arrows[i] });
+        svg.appendChild(pl);
+        arrows.push(pl);
+      }
+      return { svg, rail, arrows };
     }
 
-    function buildHoverExpandIcon(doc) {
-      if (!doc || !isFn(doc.createElementNS)) {
-        const sp = doc.createElement('span');
-        sa(sp, 'aria-hidden', 'true');
-        return sp;
-      }
-      const mkSvg = (tag, attrs) => {
-        const n = doc.createElementNS(SVG_NS, tag);
-        for (const [k, v] of Object.entries(attrs)) sa(n, k, v);
-        return n;
-      };
-      const svg = mkSvg('svg', {
-        width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
-        'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
-      });
-      svg.appendChild(mkSvg('rect', { x: '2', y: '2.5', width: '12', height: '11', rx: '2' }));
-      svg.appendChild(mkSvg('line', { x1: '10.5', y1: '2.5', x2: '10.5', y2: '13.5' }));
-      svg.appendChild(mkSvg('polyline', { points: '6.5 6 4.5 8 6.5 10' }));
-      svg.appendChild(mkSvg('line', { x1: '4.8', y1: '8', x2: '8.5', y2: '8' }));
+    function syncToggleIconState(icon, collapsed) {
+      if (!icon || !icon.rail || !icon.arrows || !icon.arrows.length) return;
+      const spec = collapsed ? TOGGLE_ICON_SPEC.collapsed : TOGGLE_ICON_SPEC.expanded;
+      const keys = Object.keys(spec.rail);
+      for (let i = 0; i < keys.length; i++) sa(icon.rail, keys[i], spec.rail[keys[i]]);
+      for (let i = 0; i < icon.arrows.length && i < spec.arrows.length; i++) sa(icon.arrows[i], 'points', spec.arrows[i]);
+    }
+
+    // 4 类极简线性角色图标（15x15 / viewBox 0 0 16 16 / stroke currentColor 1.5 / fill none）
+    // director = 几何棱镜菱形（切面横线），15px/14px 下一眼辨识「视觉导演」，绝不撞脸警示三角
+    const ROLE_ICON_SPECS = {
+      director: [['path', { d: 'M8 1.8 L13.4 8 L8 14.2 L2.6 8 Z' }], ['line', { x1: '2.6', y1: '8', x2: '13.4', y2: '8', opacity: '0.48' }]],
+      audit: [['path', { d: 'M8 1.8 L13 3.8 V7.9 C13 11 10.9 13.2 8 14.2 C5.1 13.2 3 11 3 7.9 V3.8 Z' }], ['polyline', { points: '5.8 7.9 7.4 9.5 10.3 6.4' }]],
+      eng: [['polyline', { points: '5.6 4.6 2.4 8 5.6 11.4' }], ['polyline', { points: '10.4 4.6 13.6 8 10.4 11.4' }], ['line', { x1: '8.9', y1: '3.4', x2: '7.1', y2: '12.6' }]],
+      agent: [['circle', { cx: '8', cy: '8', r: '1.9' }], ['path', { d: 'M2.6 8 C4.4 5 6.2 3.9 8 3.9 C9.8 3.9 11.6 5 13.4 8 C11.6 11 9.8 12.1 8 12.1 C6.2 12.1 4.4 11 2.6 8 Z', opacity: '0.62' }]],
+    };
+
+    function buildRoleIcon(doc, role) {
+      if (!doc || !isFn(doc.createElementNS)) return null;
+      const spec = ROLE_ICON_SPECS[role] || ROLE_ICON_SPECS.agent;
+      const svg = svgRoot(doc, 15);
+      for (let i = 0; i < spec.length; i++) svg.appendChild(svgEl(doc, spec[i][0], spec[i][1]));
       return svg;
+    }
+
+    // 仅真子代理才分派语义角色：
+    // 1) 常规类别（doc/diff/file/term/browser/btw）与标题/ID 含常见代码/文档扩展名的普通文件标签一律强制跳过；
+    // 2) ID 未命中子代理前缀时，仅当 cat 为 plugin/other 且标题明确含子代理/Swarm 语义才分派，
+    //    绝不因通用 plugin 类别就无条件替换普通扩展/MCP 插件标签的原生图标。
+    const SUBAGENT_TITLE_RE = /swarm\s*worker|\bswarm\b|subagent|子代理/i;
+    const REGULAR_CATS = new Set(['doc', 'diff', 'file', 'term', 'browser', 'btw']);
+    // 已确认子代理 ID 时，角色关键词分派前先剔除带扩展名的文件名片段（如 ui-runtime.js），
+    // 避免 \bui\b 之类关键词被文件名误触发
+    const FILE_TOKEN_STRIP_RE = new RegExp(`\\S*${PLAIN_FILE_EXT_RE.source}`, 'gi');
+    function resolveSubagentRole(tab, skip, visibleText, cat, tabId, matchedRedux) {
+      const idText = String(tabId || getTabId(tab, skip) || '');
+      const fullText = [visibleText, ga(tab, 'title'), ga(tab, 'aria-label'), matchedRedux?.title, matchedRedux?.label].filter(Boolean).join(' ');
+      const idHit = SUBAGENT_TAB_ID_RE.test(idText) && !PLAIN_FILE_EXT_RE.test(idText);
+      if (!idHit) {
+        if (REGULAR_CATS.has(cat)) return '';
+        if (PLAIN_FILE_EXT_RE.test(fullText) || PLAIN_FILE_EXT_RE.test(idText)) return '';
+        if (!((cat === 'plugin' || cat === 'other') && SUBAGENT_TITLE_RE.test(fullText))) return '';
+        return ROLE_DIRECTOR_RE.test(fullText) ? 'director' : ROLE_AUDIT_RE.test(fullText) ? 'audit' : ROLE_ENG_RE.test(fullText) ? 'eng' : 'agent';
+      }
+      const hay = `${fullText.replace(FILE_TOKEN_STRIP_RE, ' ')} ${idText}`;
+      return ROLE_DIRECTOR_RE.test(hay) ? 'director' : ROLE_AUDIT_RE.test(hay) ? 'audit' : ROLE_ENG_RE.test(hay) ? 'eng' : 'agent';
+    }
+
+    // 每标签被隐藏的原生图标引用追踪：WeakMap(tab -> 节点) + 活跃集合（供卸载时连已脱离文档的旧 SVG 一并清标）
+    let hiddenNativeByTab = new WeakMap();
+    const trackedHiddenNodes = new Set();
+
+    function untrackHiddenNative(tab) {
+      const prevNode = tab ? hiddenNativeByTab.get(tab) : null;
+      if (!prevNode) return;
+      if (ha(prevNode, ATTR_NATIVE_ICON_HIDDEN)) ra(prevNode, ATTR_NATIVE_ICON_HIDDEN);
+      hiddenNativeByTab.delete(tab);
+      trackedHiddenNodes.delete(prevNode);
+    }
+
+    function trackHiddenNative(tab, node) {
+      if (!tab || !node) return;
+      hiddenNativeByTab.set(tab, node);
+      trackedHiddenNodes.add(node);
+    }
+
+    // 卸载 / destroy 收口：遍历活跃集合清除隐藏标记（含已被宿主替换、脱离文档的旧原生 SVG），随后清空追踪表
+    function clearAllTrackedHiddenNativeIcons() {
+      for (const node of trackedHiddenNodes) {
+        if (node && ha(node, ATTR_NATIVE_ICON_HIDDEN)) ra(node, ATTR_NATIVE_ICON_HIDDEN);
+      }
+      trackedHiddenNodes.clear();
+      hiddenNativeByTab = new WeakMap();
+    }
+
+    function removeSemIcon(tab) {
+      if (!tab) return;
+      qa(tab, '.ag-cs-vtabs-sem-icon').forEach(removeEl);
+      qa(tab, `[${ATTR_NATIVE_ICON_HIDDEN}="1"]`).forEach((n) => { ra(n, ATTR_NATIVE_ICON_HIDDEN); trackedHiddenNodes.delete(n); });
+      // 即使该 SVG 已脱离 tab / DOM，也必须按追踪表清掉旧记录
+      untrackHiddenNative(tab);
+      if (ha(tab, ATTR_ROLE)) ra(tab, ATTR_ROLE);
+    }
+
+    function upsertSemIcon(doc, tab, role, iconTarget) {
+      if (!doc || !tab || !role || !iconTarget || !iconTarget.parentNode) { removeSemIcon(tab); return; }
+      // 切换 / 重新绑定图标目标前，先清掉该 tab 旧记录（含已被宿主替换脱离文档的旧 SVG 节点）上的隐藏标记
+      untrackHiddenNative(tab);
+      const existing = qa(tab, '.ag-cs-vtabs-sem-icon');
+      let wrap = existing.find((n) => ga(n, ATTR_ROLE) === role) || null;
+      existing.forEach((n) => { if (n !== wrap) removeEl(n); });
+      if (!wrap) {
+        wrap = ownedEl(doc, 'span');
+        wrap.className = 'ag-cs-vtabs-sem-icon';
+        sa(wrap, 'aria-hidden', 'true');
+        sa(wrap, ATTR_ROLE, role);
+      }
+      if (!qs(wrap, 'svg')) {
+        const icon = buildRoleIcon(doc, role);
+        if (!icon) { removeEl(wrap); return; }
+        wrap.appendChild(icon);
+      }
+      // 锚点始终取原生图标本体（svg / img），保证语义图标与被隐藏的原生图标同父、落在同一个图标盒子里
+      const parent = iconTarget.parentNode;
+      if (wrap.parentNode !== parent || wrap.nextSibling !== iconTarget) {
+        if (wrap.parentNode) removeEl(wrap);
+        parent.insertBefore?.(wrap, iconTarget);
+      }
+      // 仅当语义图标成功构造并插入父节点后，才给新 iconTarget 打标并登记进追踪表
+      if (wrap.parentNode !== parent) return;
+      setAttrIfChanged(iconTarget, ATTR_NATIVE_ICON_HIDDEN, '1');
+      trackHiddenNative(tab, iconTarget);
+      setAttrIfChanged(tab, ATTR_ROLE, role);
+    }
+
+    // ord > 0 表示该组存在撞脸（count >= 2），此时组内全部成员（含第 1 个）都要打标 1/2/3
+    function syncDupBadge(doc, tab, ord) {
+      const badges = qa(tab, '.ag-cs-vtabs-dup-badge');
+      if (!(ord >= 1)) {
+        badges.forEach(removeEl);
+        if (ha(tab, ATTR_DUP_ORD)) ra(tab, ATTR_DUP_ORD);
+        return;
+      }
+      const txt = String(ord);
+      const badge = badges[0] || ownedEl(doc, 'span');
+      badges.forEach((n) => { if (n !== badge) removeEl(n); });
+      if (!badge.parentNode) {
+        badge.className = 'ag-cs-vtabs-dup-badge';
+        sa(badge, 'aria-hidden', 'true');
+        tab.appendChild(badge);
+      }
+      if (badge.textContent !== txt) badge.textContent = txt;
+      setAttrIfChanged(tab, ATTR_DUP_ORD, txt);
     }
 
     function syncRenderedTabMarks(
@@ -330,10 +458,30 @@
       activeTitleMutSet, clearCssVarTracked, touchedNodes
     ) {
       const nextTitleNodes = new Set();
-      const catSeen = Object.create(null);
+      const groupSeen = Object.create(null);
+      const groupTotals = Object.create(null);
+      const nextRoleTabs = new Set();
+
+      // Pass 1：语义角色图标 + 组内序号 + 色条档位分配（groupKey 唯一标识分组，sem:<role> 或 cat:<cat>）
       for (let i = 0; i < tabInfos.length; i++) {
         const info = tabInfos[i];
-        const { tab, closeBtn, actionNodes, skipNodes, visibleText, cat, sqCascadeId, active, pinned, closeWraps } = info;
+        const { tab, skipNodes, visibleText, cat, stableId, matchedRedux } = info;
+        const role = resolveSubagentRole(tab, skipNodes, visibleText, cat, stableId, matchedRedux);
+        const groupKey = role ? `sem:${role}` : `cat:${cat}`;
+        info.role = role;
+        info.groupKey = groupKey;
+        if (role) nextRoleTabs.add(tab);
+        info.groupOrd = (groupSeen[groupKey] || 0) + 1;
+        groupSeen[groupKey] = info.groupOrd;
+        groupTotals[groupKey] = (groupTotals[groupKey] || 0) + 1;
+        info.iconTarget = role ? findTabIconTarget(tab, skipNodes) : null;
+        // 仅子代理/插件类走 6 档冷暖棱镜色盘，其余 6 类维持 4 档（CSS 侧同样只给 plugin 声明 p4/p5）
+        info.tone = (info.groupOrd - 1) % (cat === 'plugin' || role ? TONE_SLOTS : BASE_TONE_SLOTS);
+      }
+
+      for (let i = 0; i < tabInfos.length; i++) {
+        const info = tabInfos[i];
+        const { tab, closeBtn, actionNodes, skipNodes, visibleText, cat, sqCascadeId, active, pinned, closeWraps, role, groupKey, groupOrd, tone } = info;
         stamp(tab, 'data-ag-vtabs-tab');
         if (active) {
           stamp(tab, 'data-ag-vtabs-active');
@@ -350,12 +498,16 @@
         for (let j = 0; j < metaEls.length; j++) stamp(metaEls[j], 'data-ag-vtabs-meta');
         for (let j = 0; j < iconWrappers.length; j++) stamp(iconWrappers[j], 'data-ag-vtabs-icon');
 
-        const ord = (catSeen[cat] || 0) + 1;
-        catSeen[cat] = ord;
+        if (role) upsertSemIcon(doc, tab, role, info.iconTarget);
+        else removeSemIcon(tab);
+
         stamp(tab, 'data-ag-vtabs-cat', cat);
-        stamp(tab, 'data-ag-vtabs-tone', String((ord - 1) % 4));
-        if (catTotals[cat] >= 2) { stamp(tab, 'data-ag-vtabs-ord', String(ord)); upsertOrdChip(doc, tab, ord); }
+        stamp(tab, 'data-ag-vtabs-tone', String(tone));
+        if (catTotals[cat] >= 2) { stamp(tab, 'data-ag-vtabs-ord', String(groupOrd)); upsertOrdChip(doc, tab, groupOrd); }
         else removeOrdChips(tab);
+        syncDupBadge(doc, tab, groupTotals[groupKey] >= 2 ? groupOrd : 0);
+        if (role) stamp(tab, ATTR_ROLE, role);
+        else if (ha(tab, ATTR_ROLE)) ra(tab, ATTR_ROLE);
 
         const curTitle = ga(tab, 'title');
         const prismOwnedTitle = ga(tab, 'data-ag-vtabs-title') === '1';
@@ -388,6 +540,9 @@
         }
         if (!curAttrs) {
           removeOrdChips(el);
+          removeSemIcon(el);
+          syncDupBadge(doc, el, 0);
+          if (ha(el, ATTR_RUNNING)) ra(el, ATTR_RUNNING);
           if (oldAttrs.has('data-ag-vtabs-host') || oldAttrs.has('data-ag-vtabs-strip') || oldAttrs.has('data-ag-vtabs-top-inset') || oldAttrs.has(ATTR_TOP_CLUSTER)) {
             clearCssVarTracked(el, '--ag-vtabs-w');
             clearCssVarTracked(el, '--ag-vtabs-top-inset');
@@ -395,6 +550,12 @@
           }
           touchedNodes.delete(el);
         }
+      }
+      // 语义图标安全覆盖复原：角色消失或标签移除时 100% 恢复原生 SVG 可见性。
+      // 真实宿主中 <svg> 外层常被 <span>/<div> 包裹，必须向上定位到所属标签，不能只看直接父节点。
+      for (const el of qa(doc, '.ag-cs-vtabs-sem-icon')) {
+        const ownerTab = el.closest?.('[data-ag-vtabs-tab="1"]') || el.parentElement;
+        if (!ownerTab || !nextRoleTabs.has(ownerTab)) removeSemIcon(ownerTab || el.parentElement);
       }
       for (const el of Array.from(titleStamped)) {
         if (!nextTitleNodes.has(el)) {
@@ -408,7 +569,8 @@
       extractTextExcluding, detectCloseButton, detectTabAuxActions, detectCloseWrapNodes,
       hasPinTrueAttr, detectTabPinned, hasNonCloseIcon, findTabIconTarget, containsIconOrButton,
       isPureIconWrapper, inspectTabElements, collectIconHints, classifyFromDom,
-      upsertOrdChip, removeOrdChips, buildToggleIcon, buildHoverExpandIcon, syncRenderedTabMarks,
+      upsertOrdChip, removeOrdChips, buildToggleIcon, syncToggleIconState, buildRoleIcon,
+      resolveSubagentRole, upsertSemIcon, removeSemIcon, clearAllTrackedHiddenNativeIcons, syncDupBadge, syncRenderedTabMarks,
     });
   }
 

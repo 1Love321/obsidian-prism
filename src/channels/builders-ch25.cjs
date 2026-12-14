@@ -29,8 +29,6 @@ const CH25_CONFIG_KEYS = Object.freeze([
   'composerDrafts',
   'language',
   'lang',
-  'motionLevel',
-  'performanceMode',
 ]);
 
 const COMPOSER_DRAFTS_CLEANUP_SNIPPET = `
@@ -177,28 +175,17 @@ function buildBootConfigSlice(cfg, prefix, extraFields) {
   return out;
 }
 
-function wrapChannelRuntimeIife({
-  channelName,
-  globalKey,
-  factoryKey,
-  pendingKey,
-  mountMethodName,
-  liveCheckExpr,
-  cleanupBody,
-  cleanupOffArg,
-  cleanupRemountArg,
-  bootCfgJson,
-  codeHash,
-  hashJson,
-  minRuntime,
-}) {
-  return tagChannelExpressionHash(`(() => {
+const WRAPPED_TEMPLATE_CACHE = new Map();
+
+function getMinifiedCh25Wrapper({ channelName, globalKey, factoryKey, pendingKey, liveCheckExpr, cleanupBody }) {
+  const cacheKey = `${channelName}\0${globalKey}\0${factoryKey}\0${pendingKey}\0${liveCheckExpr}\0${cleanupBody}`;
+  const cached = WRAPPED_TEMPLATE_CACHE.get(cacheKey);
+  if (cached) return cached;
+  const wrapperTemplate = `(() => {
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
-
     const isChannelOn = ${liveCheckExpr};
-    const cleanupChannel = (clearUndo) => {${cleanupBody}
-    };
+    const cleanupChannel = () => {${cleanupBody}};
     const getLiveCfg = () => {
       try {
         const api = (typeof window !== 'undefined' && (window.__agPrism || window.__agClaudeStyle)) || globalThis.__agPrism || globalThis.__agClaudeStyle;
@@ -208,9 +195,8 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         return null;
       }
     };
-
-    const bootCfg = ${bootCfgJson};
-    const targetHash = ${hashJson};
+    const bootCfg = __BC__;
+    const targetHash = __TH__;
     const mountOrReuse = () => {
       if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
         return { ok: false, status: 'skipped-non-host' };
@@ -218,60 +204,42 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       const liveCfg = getLiveCfg();
       const effectiveCfg = liveCfg ? Object.assign({}, bootCfg, liveCfg) : bootCfg;
       if (liveCfg && !isChannelOn(effectiveCfg)) {
-        cleanupChannel(${cleanupOffArg});
+        cleanupChannel();
         return { ok: true, status: 'off', skippedByLiveCfg: true };
       }
       const resolvedLang = effectiveCfg.language || effectiveCfg.lang || 'auto';
-      const syncOpts = Object.assign({}, effectiveCfg, {
-        enabled: true,
-        lang: resolvedLang,
-        language: resolvedLang,
-        motionLevel: effectiveCfg.motionLevel || 'ultra',
-        performanceMode: effectiveCfg.performanceMode || 'balanced',
-      });
+      const syncOpts = Object.assign({}, effectiveCfg, { enabled: true, lang: resolvedLang, language: resolvedLang });
       const existing = (typeof window !== 'undefined' && window.${globalKey}) || globalThis.${globalKey};
-      if (
-        existing &&
-        !existing.getDebugState?.()?.destroyed &&
-        existing.getStatus?.()?.status !== 'destroyed' &&
-        existing.__prismCodeHash === targetHash
-      ) {
+      if (existing && !existing.getDebugState?.()?.destroyed && existing.getStatus?.()?.status !== 'destroyed' && existing.__prismCodeHash === targetHash) {
         try { existing.sync?.(syncOpts); } catch { return { ok: false, status: 'reuse-sync-failed', codeHash: targetHash }; }
         try { existing.retryPendingLoad?.(); } catch {}
         return { ok: true, reused: true, codeHash: targetHash };
       }
-
-      cleanupChannel(${cleanupRemountArg});
-      ;${minRuntime};
-
+      cleanupChannel();
+      __RAW_BODY__;
       let mounted = (typeof window !== 'undefined' && window.${globalKey}) || globalThis.${globalKey};
       const factory = (typeof window !== 'undefined' && window.${factoryKey}) || globalThis.${factoryKey};
-      if (!mounted && factory) {
+      if (!mounted && typeof factory === 'function') {
         try {
           const rootWin = typeof window !== 'undefined' ? window : globalThis;
-          const mountArg = Object.assign({}, syncOpts, { window: rootWin, document, root: rootWin, doc: document, win: rootWin, config: syncOpts, syncOpts });
-          if (typeof factory === 'function') mounted = factory(mountArg);
-          else if (typeof factory.${mountMethodName} === 'function') mounted = factory.${mountMethodName}(mountArg);
-          else if (typeof factory.mount === 'function') mounted = factory.mount(mountArg);
-          else if (typeof factory.create === 'function') mounted = factory.create(mountArg);
+          mounted = factory(Object.assign({}, syncOpts, { window: rootWin, document, root: rootWin, doc: document, win: rootWin, config: syncOpts, syncOpts }));
         } catch {
           mounted = null;
         }
       }
       if (!mounted || typeof mounted !== 'object') {
-        cleanupChannel(${cleanupRemountArg});
+        cleanupChannel();
         return { ok: false, status: 'mount-failed', codeHash: targetHash };
       }
       mounted.__prismCodeHash = targetHash;
       try { if (typeof window !== 'undefined') window.${globalKey} = mounted; } catch {}
       try { globalThis.${globalKey} = mounted; } catch {}
       try { mounted.sync?.(syncOpts); } catch {
-        cleanupChannel(${cleanupRemountArg});
+        cleanupChannel();
         return { ok: false, status: 'sync-failed', codeHash: targetHash };
       }
       return { ok: true, status: 'mounted', codeHash: targetHash };
     };
-
     if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {
       let cancelled = false;
       const cancelPending = () => {
@@ -293,9 +261,40 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     }
     return mountOrReuse();
   } catch (err) {
-    return { ok: false, status: 'error', channel: '${channelName}', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
+    return __ERR_BND__(err);
   }
-})()`, codeHash);
+})()`;
+  const minWrap = minifySingleSource(wrapperTemplate, { allowMemberProps: false })
+    .replace(/__ERR_BND__\(([^)]+)\)/, (_, errVar) => `{ ok: false, status: 'error', channel: '${channelName}', error: String(${errVar} && ${errVar}.message || ${errVar}).slice(0, 300), stack: String(${errVar} && ${errVar}.stack || '').slice(0, 600) }`);
+  WRAPPED_TEMPLATE_CACHE.set(cacheKey, minWrap);
+  return minWrap;
+}
+
+function wrapChannelRuntimeIife({
+  channelName,
+  globalKey,
+  factoryKey,
+  pendingKey,
+  liveCheckExpr,
+  cleanupBody,
+  bootCfgJson,
+  codeHash,
+  hashJson,
+  minRuntime,
+}) {
+  const minWrap = getMinifiedCh25Wrapper({
+    channelName,
+    globalKey,
+    factoryKey,
+    pendingKey,
+    liveCheckExpr,
+    cleanupBody,
+  });
+  const slots = { __BC__: bootCfgJson, __TH__: hashJson, __RAW_BODY__: minRuntime };
+  return tagChannelExpressionHash(
+    minWrap.replace(/__BC__|__TH__|__RAW_BODY__/g, (tok) => slots[tok]),
+    codeHash
+  );
 }
 
 function createComposerDraftsBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null, bundleCache = null } = {}) {
@@ -332,8 +331,6 @@ function createComposerDraftsBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig =
       composerDrafts: cfg.composerDrafts,
       language: lang,
       lang,
-      motionLevel: cfg.motionLevel || 'ultra',
-      performanceMode: cfg.performanceMode || 'balanced',
     });
 
     return wrapChannelRuntimeIife({
@@ -341,11 +338,8 @@ function createComposerDraftsBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig =
       globalKey: '__agPrismComposerDrafts',
       factoryKey: '__agPrismComposerDraftsFactory',
       pendingKey: '__agPrismComposerDraftsPending',
-      mountMethodName: 'mountComposerDrafts',
       liveCheckExpr: `(c) => Boolean(c && (c.composerDrafts === 'on' || c.composerDrafts === true))`,
       cleanupBody: COMPOSER_DRAFTS_CLEANUP_SNIPPET,
-      cleanupOffArg: '',
-      cleanupRemountArg: '',
       bootCfgJson: serializeJsonForEval(bootCfg),
       codeHash,
       hashJson: serializeJsonForEval(codeHash),

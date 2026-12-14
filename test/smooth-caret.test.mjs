@@ -520,3 +520,78 @@ test('smooth-caret #1753 Carbon P1-2: container translation with unchanged width
     }
   });
 });
+
+test('smooth-caret sidebar toggle horizontal translation: layout container observeSize clears rC & aligns caret immediately with 0 leak on teardown', () => {
+  withCaretEnv({ padLeft: '8px', padRight: '8px', clientWidth: 400 }, ({ ctl, host, ed, makeEl, makeTxt, setSel }) => {
+    const sizeCbs = new Map(), measureQ = [], mutateQ = [];
+    const prevBus = globalThis.__agDomBus, prevPerf = globalThis.performance;
+    let now = 3000;
+    globalThis.performance = { now: () => now };
+    globalThis.__agDomBus = {
+      observeSize(el, cb) { sizeCbs.set(el, cb); return () => sizeCbs.delete(el); },
+      measure(_k, fn) { measureQ.push(fn); },
+      mutate(_k, fn) { mutateQ.push(fn); },
+    };
+    const drainBus = () => {
+      while (measureQ.length || mutateQ.length) {
+        while (measureQ.length) measureQ.shift()();
+        while (mutateQ.length) mutateQ.shift()();
+      }
+    };
+
+    const sidebarPane = makeEl('div');
+    const tilingPane = makeEl('div');
+    const convView = makeEl('div');
+    const origQsa = globalThis.document.querySelectorAll;
+    globalThis.document.querySelectorAll = (sel) => {
+      if (sel.includes('sidebar-split')) return [sidebarPane];
+      return origQsa(sel);
+    };
+    const origClosest = ed.closest;
+    ed.closest = (sel) => {
+      if (sel.includes('data-tiling-pane')) return tilingPane;
+      if (sel.includes('conversation-view')) return convView;
+      return origClosest.call(ed, sel);
+    };
+
+    let hLeft = 260;
+    const mkRect = () => ({ left: hLeft, top: 400, right: hLeft + 400, bottom: 440, width: 400, height: 40 });
+    host.getBoundingClientRect = mkRect;
+    ed.getBoundingClientRect = mkRect;
+
+    const p = makeEl('p');
+    const txt = makeTxt('hello');
+    p.appendChild(txt);
+    ed.appendChild(p);
+
+    try {
+      // Initial position: host.left=260, selection.left=300 -> local x = 40px
+      setSel(txt, 5, [{ left: 300, top: 410, height: 18 }]);
+      ctl.sync(true, false, false);
+      const caret = host.querySelector('.ag-cs-smooth-caret');
+      assert.equal(caret.style.transform, 'translate3d(40px, 10px, 0)');
+      assert.equal(sizeCbs.has(sidebarPane) && sizeCbs.has(tilingPane) && sizeCbs.has(convView), true, 'Layout containers must be observed via dom-bus.observeSize');
+
+      // Sidebar collapses within 20ms (<250ms TTL), host translates -60px (left 260->200, width/height 400x40 unchanged!)
+      // Caret stays at screen x=300 (still inside cached [260..660], dx=0 -> neither OOB nor jmp triggers!)
+      now += 20;
+      hLeft = 200;
+      sizeCbs.get(sidebarPane)();
+      assert.equal(measureQ.length, 1, 'Layout container resize must auto-queue smooth-caret measure pass');
+      drainBus();
+      assert.equal(caret.style.transform, 'translate3d(100px, 10px, 0)', 'Layout container callback must clear rC and update local x = 300 - 200 = 100px');
+
+      // Sidebar expands back (+60px: left 200->260)
+      now += 20;
+      hLeft = 260;
+      sizeCbs.get(tilingPane)();
+      drainBus();
+      assert.equal(caret.style.transform, 'translate3d(40px, 10px, 0)', 'Re-opening sidebar must restore local x = 300 - 260 = 40px');
+    } finally {
+      ctl.teardown();
+      assert.equal(sizeCbs.size, 0, 'teardown() must leave 0 active dom-bus.observeSize subscriptions');
+      if (prevBus === undefined) delete globalThis.__agDomBus; else globalThis.__agDomBus = prevBus;
+      globalThis.performance = prevPerf;
+    }
+  });
+});

@@ -1011,8 +1011,8 @@ test('2.38.0 holiday snow/frost seamless composer alignment, official model-sele
   assert.equal(css.includes(':has('), false, 'style.css must contain 0 :has(');
   assert.ok(
     flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"]{top:var(--ag-cs-snow-top,0px)!important}') &&
-      flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"]>canvas{contain:strict;transform:translateY(5.5px) translateZ(0)!important}') &&
-      flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"] [data-testid="holiday-snow-ridge-hit"]{transform:translateY(5.5px)!important}') &&
+      flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"]>canvas{contain:strict;transform:translateY(4px) translateZ(0)!important}') &&
+      flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"] [data-testid="holiday-snow-ridge-hit"]{transform:translateY(4px)!important}') &&
       flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"] [data-testid="holiday-frost-dismiss-button"]{top:-30px!important;left:8px!important;right:auto!important;') &&
       flat.includes('html[data-ag-cs-style][data-ag-cs-composer="on"] #antigravity\\.agentSidePanelInputBox[data-ag-cs-snow-off="1"] [data-testid="holiday-snow-overlay"] [data-testid="holiday-frost-dismiss-button"]{top:-72px!important}') &&
       flat.includes('.ag-cs-snow-shed-cv{position:absolute!important;left:0!important;top:var(--ag-cs-snow-top,0px)!important;'),
@@ -1188,6 +1188,16 @@ test('Home snow --ag-cs-snow-top sync (mascot-independent), targetFps native fal
   const advanceTimers = (ms) => { nowMs += ms; for (const [id, t] of [...timers.entries()]) { if (t.due <= nowMs) { timers.delete(id); t.fn(); } } };
 
   // 1) Verify --ag-cs-snow-top works even when mascot is OFF
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'smooth-caret.js'), 'utf8'), win);
+  win.__agPrismSmoothCaret = {
+    ...win.__agPrismSmoothCaret,
+    createSmoothCaretController: () => ({
+      queue(isTyping, force, focusIn, scroll) { caretQueueCalls.push({ isTyping, force, focusIn, scroll }); },
+      invalidateSelection() { caretInvalidateCalls += 1; },
+      measureSnapshot() { return null; },
+      applyMutations() {}, sync() {}, bumpMetricsEpoch() {}, teardown() {},
+    }),
+  };
   vm.runInNewContext(uiSrc, win);
   win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, mascot: 'off', composerRestyle: true, smoothCaret: true });
   flushRafs();

@@ -16,7 +16,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const HANZI_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 
 function createMiniDom() {
   const mkEl = (tag) => {
@@ -389,11 +389,13 @@ test('storage-guard-ui: GOMEMLIMIT preset, flush-cache RSS reporting, and safe /
   assert.equal(statusEl.getAttribute('data-tone'), 'err');
 });
 
-test('storage-guard-ui: 9-locale completeness, 0 Hanzi in non-CJK locales, and DOM/copy locale inference', () => {
-  assert.equal(STORAGE_GUARD_LOCALES.length, 9);
+test('storage-guard-ui: 11-locale completeness, 0 Hanzi in non-CJK locales, and DOM/copy locale inference', () => {
+  assert.equal(STORAGE_GUARD_LOCALES.length, 11);
   assert.equal(normalizeGuardLocale('yue-HK'), 'zh-CN');
   assert.equal(normalizeGuardLocale('zh-Hant-TW'), 'zh-TW');
   assert.equal(normalizeGuardLocale('tr-TR'), 'tr');
+  assert.equal(normalizeGuardLocale('vi-VN'), 'vi');
+  assert.equal(normalizeGuardLocale('pt-BR'), 'pt-BR');
 
   const refKeys = Object.keys(getStorageGuardLocaleStrings('en'));
   for (const loc of STORAGE_GUARD_LOCALES) {
@@ -517,4 +519,106 @@ test('storage-guard-ui: snooze-24h uses storage-guard-snooze without false dismi
   btnSnooze.click();
   await flushMicrotasks();
   assert.equal(doc.getElementById(STORAGE_GUARD_ROOT_ID), null, 'Banner should dismiss once snooze RPC confirms ok:true');
+});
+
+test('B7-11 Opt 1B: listArchiveBatchesAsync, saveCatalogIndexAsync & handleStorageAction async parity', async (t) => {
+  const os = await import('node:os');
+  const arch = await import('../sidecars/daemon/conversation-archive.mjs');
+  const { handleStorageAction } = await import('../src/daemon/storage-guard-actions.mjs');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-arch-async-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const convDir = path.join(tmp, 'conversations');
+  const chapDir = path.join(tmp, 'chapter_titles');
+  const archiveDir = path.join(tmp, 'conversations_archive');
+  fs.mkdirSync(convDir, { recursive: true });
+  fs.mkdirSync(chapDir, { recursive: true });
+  fs.mkdirSync(archiveDir, { recursive: true });
+
+  const idMain = '11111111-1111-4111-8111-111111111111';
+  const idSub = '22222222-2222-4222-8222-222222222222';
+  fs.writeFileSync(path.join(chapDir, `${idMain}.json`), '{}', 'utf8');
+  fs.writeFileSync(path.join(convDir, `${idMain}.db`), 'x'.repeat(1024), 'utf8');
+
+  const batch1 = path.join(archiveDir, 'batch-2026-01-01T00-00-00-abcd1234');
+  const batch2 = path.join(archiveDir, 'batch-2026-01-02T00-00-00-ef015678');
+  fs.mkdirSync(batch1, { recursive: true });
+  fs.mkdirSync(batch2, { recursive: true });
+  fs.writeFileSync(path.join(batch1, 'manifest.json'), JSON.stringify({
+    schema: 1, status: 'completed', createdAt: '2026-01-01T00:00:00Z', mode: 'subagents', movedCount: 3, movedMb: 12.5,
+  }), 'utf8');
+  fs.writeFileSync(path.join(batch2, `${idSub}.db`), 'y'.repeat(2048), 'utf8');
+
+  const syncBatches = arch.listArchiveBatches(archiveDir);
+  const asyncBatches = await arch.listArchiveBatchesAsync(archiveDir);
+  assert.deepEqual(asyncBatches, syncBatches, 'listArchiveBatchesAsync must match sync listArchiveBatches');
+
+  await arch.saveCatalogIndexAsync(archiveDir, { [idSub]: { parentConversationId: idMain, title: 'child' } });
+  const loadedSync = arch.loadCatalogIndex(archiveDir);
+  const loadedAsync = await arch.loadCatalogIndexAsync(archiveDir);
+  assert.deepEqual(loadedAsync, loadedSync, 'saveCatalogIndexAsync/loadCatalogIndexAsync must match sync');
+  assert.equal(loadedAsync.entries[idSub].subagent, true);
+
+  const upd = {
+    rootDir: ROOT,
+    getCdp: () => ({ readConfig: () => ({ language: 'en' }) }),
+    getSessions: () => new Map(),
+    invalidateStorageHealthCache() {},
+    telemetry: {
+      getDiscoveredSubagents: () => new Map([[idMain, {}], [idSub, { parentId: idMain }]]),
+      getStoreSessions: () => new Map(),
+      getWarmReaderSummaries: () => null,
+      rememberDiscoveredSubagentList() {},
+    },
+  };
+  const health = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir, lsMemoryMb: 128 });
+  assert.equal(health.ok, true);
+  assert.equal(health.batchesCount, 2);
+  const prepRestore = await handleStorageAction(upd, 'prepare-restore', { convDir, archiveDir });
+  assert.equal(prepRestore.ok, true);
+  assert.equal(prepRestore.batches.length, 2);
+});
+
+test('P1-5 regression: concurrent saveCatalogIndexAsync + scanConversationStorageAsync serialize writes and preserve protectedMain & RUNNING union', async (t) => {
+  const os = await import('node:os');
+  const arch = await import('../sidecars/daemon/conversation-archive.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-arch-p1-5-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const convDir = path.join(tmp, 'conversations');
+  const archiveDir = path.join(tmp, 'conversations_archive');
+  fs.mkdirSync(convDir, { recursive: true });
+  fs.mkdirSync(archiveDir, { recursive: true });
+
+  const idMainProt = 'aaaa1111-1111-4111-8111-111111111111';
+  const idRunning = 'bbbb2222-2222-4222-8222-222222222222';
+  const idSubOld = 'cccc3333-3333-4333-8333-333333333333';
+  const oldTs = Date.now() - 30 * 86400000;
+  for (const id of [idMainProt, idRunning, idSubOld]) {
+    const p = path.join(convDir, `${id}.db`);
+    fs.writeFileSync(p, 'z'.repeat(2048), 'utf8');
+    fs.utimesSync(p, new Date(oldTs), new Date(oldTs));
+  }
+
+  const sumsA = {
+    [idMainProt]: { lastModifiedTime: oldTs, status: 'IDLE', title: 'Pinned main' },
+    [idRunning]: { lastModifiedTime: 2000, status: 'CASCADE_RUN_STATUS_RUNNING', title: 'Live running' },
+  };
+  const sumsB = {
+    [idMainProt]: { lastModifiedTime: oldTs, status: 'IDLE', title: 'Pinned main' },
+    [idRunning]: { lastModifiedTime: 1000, status: 'CASCADE_RUN_STATUS_COMPLETED', title: 'Stale non-running snapshot' },
+    [idSubOld]: { parentConversationId: idMainProt, lastModifiedTime: oldTs, title: 'Old subagent' },
+  };
+
+  // Race two overlapping catalog refreshes (different protectedMain & newer RUNNING vs older stale COMPLETED) + scanConversationStorageAsync
+  const [resA, resB, scan] = await Promise.all([
+    arch.saveCatalogIndexAsync(archiveDir, sumsA, { mergeExisting: true, extraSignals: { protectedMainIds: [idMainProt] } }),
+    arch.saveCatalogIndexAsync(archiveDir, sumsB, { mergeExisting: true }),
+    arch.scanConversationStorageAsync({ convDir, archiveDir, mainMaxAgeDays: 1, keepRecentMain: 0 }),
+  ]);
+
+  assert.equal(resA.entries[idMainProt].protectedMain, true);
+  assert.equal(resB.entries[idMainProt].protectedMain, true, 'Second serialized write must keep protectedMain union');
+  assert.equal(resB.entries[idRunning].status, 'CASCADE_RUN_STATUS_RUNNING', 'Older stale COMPLETED snapshot must NOT overwrite newer RUNNING entry');
+  assert.equal(scan.archivableOldMain.some((x) => x.id === idMainProt || x.id === idRunning), false, 'scan must wait for queued catalog writes and protect both protectedMain and RUNNING conversations');
+  assert.equal(scan.archivableSubagents.some((x) => x.id === idSubOld), true);
 });

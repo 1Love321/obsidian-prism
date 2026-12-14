@@ -10,8 +10,8 @@ const {
 } = require('../utils/custom-css-io.cjs');
 const { reconcileConfigAliases, DEFAULT_CONFIG } = require('../config/schema.cjs');
 const { resolveBundleCachePathOption, CHANNEL_CACHE_NAMES } = require('../compiler/cache-validate.cjs');
-const { minifyCss, packCssJsExpr } = require('../compiler/css-pack.cjs');
-const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
+const { minifyCss, serializeJsValue } = require('../compiler/css-pack.cjs');
+const { minifyJs, minifySingleSource } = require('../compiler/js-string-pool.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 const { HOST_INTERACTION_SELECTORS: DEFAULT_HOST_INTERACTION_SELECTORS } = require('../compat/host-selectors.cjs');
@@ -55,19 +55,20 @@ const SIDE_PANEL_VTABS_ATTRS = Object.freeze([
   'data-ag-vtabs-dock-yield', 'data-ag-vtabs-hole', 'data-ag-vtabs-dragging', 'data-ag-vtabs-cat',
   'data-ag-vtabs-tone', 'data-ag-vtabs-ord', 'data-ag-vtabs-active', 'data-ag-vtabs-gliding',
   'data-ag-vtabs-caustic', 'data-ag-vtabs-ready', 'data-ag-vtabs-top-inset', 'data-ag-vtabs-top-cluster',
-  'data-ag-vtabs-top-cluster-row', 'data-ag-vtabs-owned',
+  'data-ag-vtabs-top-cluster-row', 'data-ag-vtabs-owned', 'data-ag-vtabs-role', 'data-ag-vtabs-dup-ord',
+  'data-ag-vtabs-native-icon-hidden', 'data-ag-vtabs-running', 'data-ag-vtabs-ctx-open',
 ]);
+const SIDE_PANEL_VTABS_OWNED_SEL = '.ag-cs-vtabs-head, .ag-cs-vtabs-toggle, .ag-cs-vtabs-sash, .ag-cs-vtabs-glide-bar, .ag-cs-vtabs-ord, .ag-cs-vtabs-sem-icon, .ag-cs-vtabs-dup-badge, .ag-cs-vtabs-ctx-menu';
 const VTABS_SWEEP_SEL = SIDE_PANEL_VTABS_ATTRS.map((a) => `[${a}]`).join(', ');
 
 const SIDE_PANEL_VTABS_CLEANUP_BODY = `
   try { (window.__agPrismSidePanelVtabsPending || globalThis.__agPrismSidePanelVtabsPending)?.(); } catch {}
   try { (window.__agPrismSidePanelVtabs || globalThis.__agPrismSidePanelVtabs)?.destroy?.(); } catch {}
   try { document.getElementById?.('ag-prism-side-panel-vtabs-css')?.remove?.(); } catch {}
-  try { document.querySelectorAll?.('.ag-cs-vtabs-head, .ag-cs-vtabs-toggle, .ag-cs-vtabs-hover-btn, .ag-cs-vtabs-sash, .ag-cs-vtabs-glide-bar, .ag-cs-vtabs-ord, [data-ag-vtabs-owned="1"]')?.forEach?.((n) => n.remove?.()); } catch {}
+  try { document.querySelectorAll?.(${serializeJsonForEval(`${SIDE_PANEL_VTABS_OWNED_SEL}, [data-ag-vtabs-owned="1"]`)})?.forEach?.((n) => n.remove?.()); } catch {}
   try { document.querySelectorAll?.('[data-ag-vtabs-title="1"]')?.forEach?.((el) => { el.removeAttribute?.('title'); el.removeAttribute?.('data-ag-vtabs-title'); }); } catch {}
-  try { document.querySelectorAll?.('[data-ag-vtabs-host], [data-ag-vtabs-strip], [data-ag-vtabs-top-cluster]')?.forEach?.((el) => { el.style?.removeProperty?.('--ag-vtabs-w'); el.style?.removeProperty?.('--ag-vtabs-hover-w'); el.style?.removeProperty?.('--ag-vtabs-top-inset'); }); } catch {}
-  try { document.documentElement?.style?.removeProperty?.('--ag-vtabs-w'); document.documentElement?.style?.removeProperty?.('--ag-vtabs-hover-w'); document.documentElement?.style?.removeProperty?.('--ag-vtabs-top-inset'); document.documentElement?.removeAttribute?.('data-ag-cs-side-panel-vertical-tabs'); } catch {}
   try { document.querySelectorAll?.(${serializeJsonForEval(VTABS_SWEEP_SEL)})?.forEach?.((el) => { const ns = el.getAttributeNames?.(); if (Array.isArray(ns)) { for (let i = 0; i < ns.length; i++) if (ns[i].startsWith('data-ag-vtabs-')) el.removeAttribute?.(ns[i]); } else { ${serializeJsonForEval(SIDE_PANEL_VTABS_ATTRS)}.forEach((a) => el.removeAttribute?.(a)); } el.style?.removeProperty?.('--ag-vtabs-w'); el.style?.removeProperty?.('--ag-vtabs-hover-w'); el.style?.removeProperty?.('--ag-vtabs-top-inset'); }); } catch {}
+  try { const de = document.documentElement; de?.style?.removeProperty?.('--ag-vtabs-w'); de?.style?.removeProperty?.('--ag-vtabs-hover-w'); de?.style?.removeProperty?.('--ag-vtabs-top-inset'); de?.removeAttribute?.('data-ag-cs-side-panel-vertical-tabs'); } catch {}
   for (const k of ['__agPrismSidePanelVtabs', '__agPrismSidePanelVtabsCss', '__agPrismSidePanelVtabsPending']) { try { delete window[k]; } catch {} try { delete globalThis[k]; } catch {} }
 `.trim();
 
@@ -92,6 +93,23 @@ function setBoundedMap(map, key, value) {
     if (oldest !== undefined) map.delete(oldest);
   }
   map.set(key, value);
+}
+
+// 编译期精简单文件模块包裹：运行期只走 __vtabsInit 分支，node 单测用的 module.exports / require 引导可省。
+// vendor 源文件保持原样（node 单测 require 契约不受影响）；任何一处不匹配即原样返回，绝不破坏语法。
+// 保留每份文件自己的 IIFE 作用域（局部标识符继续由 minifyJs 安全混淆），只把尾部引导收口为 __vtabsInit(<入口名>)，
+// 并把 8 份重复的尾部实参统一成 G（runtime 传入的 globalThis 别名），消除 8 份相同的三元表达式字面量。
+// 入口名用捕获组原样保留：controller 的入口是 initController，其余 7 份是 init。
+const VTABS_MODULE_BOOT_RES = [
+  /if \(typeof __vtabsInit === 'function'\) \{\s*\n\s*__vtabsInit\((\w+)\);\s*\n\s*\} else if \(typeof module === 'object' && module && module\.exports\) \{[\s\S]*?\n\s*\}\s*\n/,
+  /if \(typeof __vtabsInit === 'function'\) __vtabsInit\((\w+)\);\s*\n\s*else if \(typeof module === 'object' && module && module\.exports\) module\.exports = \w+;\s*\n/,
+];
+const VTABS_MODULE_TAIL_RE = /\}\)\(typeof globalThis !== 'undefined' \? globalThis : typeof window !== 'undefined' \? window : this\);\s*$/;
+function stripVtabsModuleWrapper(src) {
+  if (typeof src !== 'string') return src;
+  const bootRe = VTABS_MODULE_BOOT_RES.find((re) => re.test(src));
+  if (!bootRe || !VTABS_MODULE_TAIL_RE.test(src)) return src;
+  return src.replace(bootRe, '\n  __vtabsInit($1);\n').replace(VTABS_MODULE_TAIL_RE, '})(G);');
 }
 
 const OPT_KEYS = ['cachePath', 'noDiskCache', 'noCache', 'deferCacheWrite', 'rootDir', 'customCssRootDir'];
@@ -196,17 +214,21 @@ function createCh18Ch19ChannelBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig 
       extraTag: `${allEntries.map((item) => item.name).join(',')}|hs:${computeHash(subsetJson)}`,
       opts, memMap: vtabsMemCache,
       compileFn: () => {
-        const rawJs = jsEntries.map((item) => fs.readFileSync(item.fullPath, 'utf8')).join('\n');
-        const minJs = minifySingleSource(rawJs, { allowMemberProps: false });
+        // 内层只做逐文件 minifyJs（每个文件均为 __vtabsInit((ns)=>{...}) 局部作用域，跨文件顶层零重名碰撞）。
+        // 字符串池化全部交给外层单次 minifySingleSource(allowMemberProps:false) 统一处理：
+        // 外层清理列表 / CSS 明文 / 内层 8 份 JS 共享同一张字符串池，且 100% 保留原生 .prop 访问（V8 IC 零退化）。
+        // 编译期剥离 8 份文件各自的 IIFE 头尾与 module.exports 引导（运行期只走 __vtabsInit 分支），
+        // 由 runtime 统一提供 __vtabsInit；vendor 源文件保持原样，node 单测 require 契约不受影响。
+        const plainJsBody = jsEntries
+          .map((item) => minifyJs(stripVtabsModuleWrapper(fs.readFileSync(item.fullPath, 'utf8'))))
+          .join('\n');
         const minCss = minifyCss(cssEntries.map((item) => fs.readFileSync(item.fullPath, 'utf8')).join('\n'));
-        if (!minJs || !minCss) return { minRuntime: '', codeHash: '' };
-        const cssAssign = `globalThis.__agPrismSidePanelVtabsCss=window.__agPrismSidePanelVtabsCss=${packCssJsExpr(minCss, { flatten: false })};`;
+        if (!plainJsBody || !minCss) return { minRuntime: '', codeHash: '' };
+        // CSS 以明文字面量内联：与 JS 同池后由外层统一压缩，比单独 packCssJsExpr 再进池更省字节
+        const cssAssign = `globalThis.__agPrismSidePanelVtabsCss=window.__agPrismSidePanelVtabsCss=${serializeJsValue(minCss)};`;
         const bootTail = 'if(!(globalThis.__agPrismSidePanelVtabs||window.__agPrismSidePanelVtabs)&&typeof __vtabsNs.createSidePanelVerticalTabsController==="function"){const _c=__vtabsNs.createSidePanelVerticalTabsController({win:window,doc:document});window.__agPrismSidePanelVtabs=_c;globalThis.__agPrismSidePanelVtabs=_c;}';
-        const minRuntime = '(()=>{const __vtabsNs={__hostSelectors:__HOST_SEL__};const __vtabsInit=(fn)=>{if(typeof fn==="function")fn(__vtabsNs);};__CSS_ASSIGN____JS_BODY__;__BOOT_TAIL__})()'
-          .replace('__HOST_SEL__', () => subsetJson)
-          .replace('__CSS_ASSIGN__', () => cssAssign)
-          .replace('__JS_BODY__', () => minJs)
-          .replace('__BOOT_TAIL__', () => bootTail);
+        // 剥离后每份文件仍保留自己的 IIFE 作用域，尾部引导统一为 __vtabsInit(<入口名>) 且实参统一为 G。
+        const minRuntime = `(()=>{const G=globalThis;const __vtabsNs={__hostSelectors:${subsetJson}};const __vtabsInit=(fn)=>{if(typeof fn==="function")fn(__vtabsNs);};${cssAssign}${plainJsBody};${bootTail}})()`;
         return { minRuntime, codeHash: computeHash(minRuntime) };
       },
     });
@@ -219,8 +241,10 @@ function createCh18Ch19ChannelBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig 
     const { minRuntime, codeHash } = readCompiledSidePanelVtabsAssets(resolvedOpts);
     if (!minRuntime || !codeHash) return '';
     const hashJson = serializeJsonForEval(codeHash);
-
-    return tagChannelExpressionHash(`(() => {
+    // 外层包装用占位符隔离 minRuntime 后走 minifyJs（保持字面量不池化），最后再替换回 minRuntime
+    const VTABS_MIN_RUNTIME_SLOT = '__VTABS_MIN_RUNTIME__';
+    const VTABS_ERR_SLOT = '__VTABS_ERR_BOUNDARY__';
+    const outerTemplate = `(() => {
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     let liveCfg = null;
@@ -250,7 +274,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         return { ok: true, reused: true, codeHash: targetHash };
       }
       try { existing?.destroy?.(); } catch {}
-      ${minRuntime};
+      ${VTABS_MIN_RUNTIME_SLOT};
       const mod = globalThis.__agPrismSidePanelVtabs || window.__agPrismSidePanelVtabs;
       if (!mod || typeof mod !== 'object') {
         return { ok: false, status: 'error', channel: 'sidePanelVtabs', error: 'vtabs-runtime-init-failed' };
@@ -281,9 +305,21 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     return mountOrReuse();
   } catch (err) {
     const msg = String((err && err.message) || err).slice(0, 300);
-    return { ok: false, status: 'error', channel: 'sidePanelVtabs', message: msg, error: msg, stack: String((err && err.stack) || '').slice(0, 600) };
+    return { ok: false, ${VTABS_ERR_SLOT}, message: msg, error: msg, stack: String((err && err.stack) || '').slice(0, 600) };
   }
-})()`, codeHash);
+})()`;
+    // 外层包装内联 minRuntime 后整体走单次 minifySingleSource：
+    // 全程锁定 allowMemberProps:false（0 处 true），保留原生 .prop 访问保 V8 Inline Cache 零退化。
+    // 该方式让外层清理列表 / CSS 明文 / 内层 8 份 JS 共享同一张字符串池，字节数优于占位符独立池化方案。
+    const inlinedOuter = outerTemplate.replace(VTABS_MIN_RUNTIME_SLOT, () => minRuntime);
+    const pooledOuter = minifySingleSource(inlinedOuter, { allowMemberProps: false });
+    const plainOuter = minifyJs(inlinedOuter);
+    const candidates = [pooledOuter, plainOuter].filter((x) => typeof x === 'string' && x.length > 0);
+    const pickedOuter = candidates.length
+      ? candidates.reduce((a, b) => (Buffer.byteLength(a, 'utf8') <= Buffer.byteLength(b, 'utf8') ? a : b))
+      : inlinedOuter;
+    const bestOuter = pickedOuter.replace(VTABS_ERR_SLOT, () => "status: 'error', channel: 'sidePanelVtabs'");
+    return tagChannelExpressionHash(bestOuter, codeHash);
   }
 
   function readCompiledCustomAssets(opts = null) {
