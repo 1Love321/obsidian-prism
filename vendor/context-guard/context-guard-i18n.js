@@ -37,7 +37,6 @@
     'snoozeBtn\t延迟 2 分钟\t延遲 2 分鐘\tSnooze 2m\t2分延期\t2분 연기\tPosponer 2m\tReporter 2m\t2m schieben\t2dk ertele\tHoãn 2p\tAdiar 2m',
     'compactNowBtn\t立即压缩\t立即壓縮\tCompact now\t今すぐ圧縮\t지금 압축\tCompactar ya\tCompacter\tJetzt kompakt\tSimdi sikistir\tNén ngay\tCompactar agora',
     'modeNotify\t仅提醒\t僅提醒\tNotify\t通知のみ\t알림만\tAvisar\tNotifier\tHinweis\tBildir\tChỉ nhắc\tSó avisar',
-    'modeConfirm\t确认\t確認\tConfirm\t確認\t확인\tConfirmar\tConfirmer\tBestatigen\tOnayla\tXác nhận\tConfirmar',
     'modeAuto\t自动排队\t自動排隊\tAuto\t自動待機\t자동 대기\tAuto\tAuto\tAuto\tOto\tTự động\tAuto',
     'prefsTip\t策略\t策略\tMode\t方式\t방식\tModo\tMode\tModus\tMod\tChế độ\tModo',
     'thLabel\t阈值\t閾值\tThreshold\t閾値\t임계값\tUmbral\tSeuil\tSchwelle\tEsik\tNgưỡng\tLimite',
@@ -104,7 +103,7 @@
   Object.freeze(SEL);
 
   const THRESHOLDS = Object.freeze(['off', '75', '80', '85', '90']);
-  const MODES = Object.freeze(['notify', 'confirm', 'auto']);
+  const MODES = Object.freeze(['notify', 'auto']);
   const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const SCROLL_NAV_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
 

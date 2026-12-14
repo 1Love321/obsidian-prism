@@ -6,7 +6,7 @@ if(!G)return;
 const load=(key,rel)=>G[key]||(typeof require==='function'?(()=>{try{return require(rel)}catch{return null}})():null)||null;
 const I=load('__agPrismContextGuardI18n','./context-guard-i18n.js'),UI=load('__agPrismContextGuardUi','./context-guard-ui.js')||{};
 const A=I?.ASSETS||{},S=A.SEL||{};
-const THRESHOLDS=A.THRESHOLDS||['off','75','80','85','90'],MODES=A.MODES||['notify','confirm','auto'];
+const THRESHOLDS=A.THRESHOLDS||['off','75','80','85','90'],MODES=A.MODES||['notify','auto'];
 const GUID_RE=A.GUID_RE||/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCROLL_NAV_KEYS=A.SCROLL_NAV_KEYS||new Set(['PageUp','PageDown','ArrowUp','ArrowDown','Home','End',' ']);
 const safe=(fn)=>{try{return fn()}catch{}},hasOwn=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);

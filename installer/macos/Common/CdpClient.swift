@@ -411,7 +411,7 @@ enum CdpHelper {
     ("chatFont","default","default,system-sans,noto-sans,inter,harmony,custom"),("uiFontSize","default","default,12px,14px,16px"),("codeFont","default","default,jetbrains,cascadia,sfmono,custom"),("ambientIntensity","100","0,35,70,100"),
     ("darkAura","subtle","subtle,balanced,vivid"),("thoughtView","immersive","immersive,bilingual"),("omniModule","on","O"),("linkTarget","builtin","builtin,external"),("sidebarStudio","off","O"),("hostLocalization","auto","A"),
     ("autoUpdate","off","O"),("updateChannel","stable","stable,beta"),("sidePanelVerticalTabs","off","O"),("customCss","off","O"),("uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"),
-    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("contextGuardMode","auto","auto,confirm,notify"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),("codexFlow","on","O"),("sideStage","on","O"),("sideStageMiniPod","off","O"),("nativeSkin","on","O"),
+    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("contextGuardMode","auto","auto,notify"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),("codexFlow","on","O"),("sideStage","on","O"),("sideStageMiniPod","off","O"),("nativeSkin","on","O"),
     ]
     private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"]
     private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard","telemetryPassiveQuotaOnly"]
@@ -617,6 +617,7 @@ enum CdpHelper {
         if out["palette"]?.stringValue == "claude" { out["palette"] = .string("warm") }
         if out["preAstraPalette"]?.stringValue == "claude" { out["preAstraPalette"] = .string("warm") }
         if let pm = out["performanceMode"]?.stringValue { if pm == "auto" { out["performanceMode"] = .string("balanced") } else if pm == "eco" { out["performanceMode"] = .string("performance") } }
+        if out["contextGuardMode"]?.stringValue?.lowercased() == "confirm" { out["contextGuardMode"] = .string("notify") }
         if out["mascot"]?.stringValue == "dual" { out["mascot"] = .string("crab") }
         else if let ms = out["mascot"]?.stringValue, let nm = normalizeMascotConfigValue(ms) { out["mascot"] = .string(nm) }
         for fk in ["chatFontCustom","codeFontCustom","uiFontCustom","terminalFontCustom"] { if let v = out[fk] { out[fk] = .string(sanitizeCustomFont(v)) } }

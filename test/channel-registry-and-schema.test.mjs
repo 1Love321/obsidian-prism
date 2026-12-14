@@ -1034,10 +1034,19 @@ test('Teardown expressions clean all Track 6C DOM nodes/globals and Ch2/Ch3 buil
   assert.equal(cdp.validateConfigEntry('preAstraPalette', 'host'), false);
   assert.equal(cdp.reconcileConfigAliases({ preAstraPalette: 'claude' }).preAstraPalette, 'warm');
 
+  // contextGuardMode 2-value contract & legacy 'confirm' -> 'notify' migration
+  assert.equal(cdp.DEFAULT_CONFIG.contextGuardMode, 'auto');
+  assert.equal(cdp.validateConfigEntry('contextGuardMode', 'auto'), true);
+  assert.equal(cdp.validateConfigEntry('contextGuardMode', 'notify'), true);
+  assert.equal(cdp.validateConfigEntry('contextGuardMode', 'confirm'), false);
+  assert.equal(cdp.reconcileConfigAliases({ contextGuardMode: 'confirm' }).contextGuardMode, 'notify');
+
   const storeSb = {};
   storeSb.window = storeSb;
   storeSb.globalThis = storeSb;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-store.js'), 'utf8'), vm.createContext(storeSb));
   assert.equal(storeSb.__agPrismDockStore.DEFAULT_CONFIG.preAstraPalette, '');
   assert.equal(storeSb.__agPrismDockStore.normCfgVal('preAstraPalette', 'claude'), 'warm');
+  assert.equal(storeSb.__agPrismDockStore.DEFAULT_CONFIG.contextGuardMode, 'auto');
+  assert.equal(storeSb.__agPrismDockStore.normCfgVal('contextGuardMode', 'confirm'), 'notify');
 });

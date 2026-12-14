@@ -5,7 +5,7 @@ const G=root||(typeof globalThis!=='undefined'?globalThis:typeof window!=='undef
 if(!G)return;
 const I=G.__agPrismContextGuardI18n||(typeof require==='function'?(()=>{try{return require('./context-guard-i18n.js')}catch{return null}})():null)||null;
 const A=I?.ASSETS||{},S=A.SEL||{};
-const THRESHOLDS=A.THRESHOLDS||['off','75','80','85','90'],MODES=A.MODES||['notify','confirm','auto'];
+const THRESHOLDS=A.THRESHOLDS||['off','75','80','85','90'],MODES=A.MODES||['notify','auto'];
 const safe=(fn)=>{try{return fn()}catch{}};
 const ga=(el,key)=>el?.getAttribute?.(key),sa=(el,key,val)=>el?.setAttribute?.(key,val);
 const q=(el,sel)=>el?.querySelector?.(sel)||null,qa=(el,sel)=>Array.from(el?.querySelectorAll?.(sel)||[]);
@@ -40,7 +40,7 @@ const BANNER_CSS=BASE_CSS
 +':is(html[data-ag-cs-theme=light],html[data-cg-theme=light],html.vscode-light) :is(.ag-pcg-pill,.ag-pcg-drw){--b:rgba(255,255,255,.96);--bs:#ffffff;--d:rgba(15,23,42,.12);--sep:rgba(15,23,42,.08);--tr:rgba(15,23,42,.045);--trb:rgba(15,23,42,.09);--inb:#f8fafc;--ind:rgba(15,23,42,.11);--inf:rgba(15,23,42,.28);--t:#0f172a;--m:#475569;--w:#64748b;--dp:rgba(15,23,42,.55);--am:#c97a16;--ok:#168055;--gb:rgba(22,128,85,.09);--gc:#146c48;--pb:rgba(15,23,42,.085);--pbd:rgba(15,23,42,.14);--pc:#0f172a;--pbh:rgba(15,23,42,.13);--pbdh:rgba(15,23,42,.2);--bc:#475569;--bh:rgba(15,23,42,.055);--bhc:#0f172a;--i:#ffffff;--ibd:rgba(15,23,42,.08);--it:#0f172a;--is:0 1px 2px rgba(15,23,42,.08);--cb:rgba(15,23,42,.075);--cbd:rgba(15,23,42,.18);--cc:#0f172a;--cud:rgba(15,23,42,.11);--bt:rgba(15,23,42,.06);--bf:rgba(15,23,42,.28);--rl:rgba(15,23,42,.12);--sh:0 6px 20px rgba(15,23,42,.07),0 1px 2px rgba(15,23,42,.04);color-scheme:light}'
 +'.ag-pcg-pill::after,.ag-pcg-drw::after{content:"";position:absolute;bottom:-1px;left:14%;right:14%;height:1px;pointer-events:none;background:linear-gradient(90deg,transparent,var(--rl),transparent)}'
 +'.ag-pcg-pill-row{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 6px 0 12px}.ag-pcg-dot{flex:none;width:6px;height:6px;border-radius:99px;background:var(--m)}'
-+'[data-state=queued] .ag-pcg-dot,[data-state=fallback] .ag-pcg-dot,[data-state=confirm] .ag-pcg-dot,[data-state=snoozed] .ag-pcg-dot{background:var(--am)}'
++'[data-state=queued] .ag-pcg-dot,[data-state=fallback] .ag-pcg-dot,[data-state=notify] .ag-pcg-dot,[data-state=snoozed] .ag-pcg-dot{background:var(--am)}'
 +'[data-state=countdown] .ag-pcg-dot,[data-state=compacting] .ag-pcg-dot{background:var(--dp)}'
 +'[data-state=result] .ag-pcg-dot{background:var(--ok)}[data-state=compacting] .ag-pcg-dot{animation:ag-pcg-br 1.6s ease-in-out infinite}@keyframes ag-pcg-br{0%,100%{opacity:.34}50%{opacity:.95}}'
 +'.ag-pcg-pill-msg{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}'
@@ -62,13 +62,13 @@ const BANNER_CSS=BASE_CSS
 +'html[data-cg-reduced="1"] :is(.ag-pcg-pill,.ag-pcg-drw)::after{display:none}'
 +'html[data-cg-reduced="1"] :is(.ag-pcg-btn,.ag-pcg-chip,.ag-pcg-dot,.ag-pcg-bar i,.ag-pcg-drw-in,.ag-pcg-drw-ta){transition:none;animation:none}';
 const STYLE_ID='ag-prism-context-guard-cd-css';
-const MODE_KEY_MAP=Object.freeze({notify:'modeNotify',confirm:'modeConfirm',auto:'modeAuto'});
-const STATE_KEY=Object.freeze({queued:'queuedMsg',countdown:'queuedMsg',compacting:'compactingMsg',result:'doneMsg',fallback:'fallbackMsg',confirm:'modeConfirm',snoozed:'snoozeBtn',off:'off',idle:'off'});
+const MODE_KEY_MAP=Object.freeze({notify:'modeNotify',auto:'modeAuto'});
+const STATE_KEY=Object.freeze({queued:'queuedMsg',countdown:'queuedMsg',compacting:'compactingMsg',result:'doneMsg',fallback:'fallbackMsg',notify:'modeNotify',snoozed:'snoozeBtn',off:'off',idle:'off'});
 const PILL_ACTS=Object.freeze({
 queued:[['handover','handoverBtn'],['snooze-countdown','laterBtn'],['cancel-countdown','cancelBtn']],
 countdown:[['cancel-countdown','cancelBtn'],['snooze-countdown','snoozeBtn'],['compact-now','compactNowBtn',1]],
 fallback:[['retry','retryBtn',1],['copy-cmd','copyBtn'],['handover','handoverBtn'],['why','whyBtn']],
-confirm:[['compact-now','compactNowBtn',1],['handover','handoverBtn'],['dismiss','cancelBtn']],
+notify:[['compact-now','compactNowBtn',1],['handover','handoverBtn'],['dismiss','cancelBtn']],
 });
 const WHY_KEYS=Object.freeze({'focus-blocked':'errFocus','slash-timeout':'errSlash','no-send-btn':'errSend','verify-timeout':'errVerify'});
 const CHIP_KEYS=[['goal','briefGoal'],['decisions','secDec'],['files','secFiles'],['next','briefNext']];

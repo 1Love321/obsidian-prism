@@ -21,10 +21,10 @@ const storage=options.storage!==undefined?options.storage:safe(()=>win?.sessionS
 const ls=options.localStorage!==undefined?options.localStorage:safe(()=>win?.localStorage||null);
 const cdMs=numOpt(options.countdownMs,0,DEFAULT_COUNTDOWN_MS),snzMs=numOpt(options.snoozeMs,1000,DEFAULT_SNOOZE_MS);
 const SH=shieldApi()||{},IA=i18nApi()?.ASSETS||{},UI=uiApi()||SH;
-const THRESHOLDS=IA.THRESHOLDS||['off','75','80','85','90'],MODES=IA.MODES||['notify','confirm','auto'];
+const THRESHOLDS=IA.THRESHOLDS||['off','75','80','85','90'],MODES=IA.MODES||['notify','auto'];
 const MODE_KEY=IA.MODE_KEY||'ag-prism:context-guard:prefs.v1';
 const normTh=(raw)=>{const str=String(raw??'80').trim().toLowerCase();return THRESHOLDS.includes(str)?str:'80'};
-const normMode=(raw)=>{const str=String(raw??'auto').trim().toLowerCase();return MODES.includes(str)?str:'auto'};
+const normMode=(raw)=>{const str=String(raw??'auto').trim().toLowerCase();return str==='confirm'||str==='notify'?'notify':'auto'};
 const pickMode=(src)=>src?.contextGuardMode!==undefined?src.contextGuardMode:src?.mode;
 const cfg={
 enabled:options.enabled!==undefined?Boolean(options.enabled):true,
@@ -244,13 +244,13 @@ const persistMode=(nextMode)=>{
 const norm=normMode(nextMode);cfg.mode=norm;if(ls)safe(()=>ls.setItem(MODE_KEY,JSON.stringify({mode:norm,updatedAt:nowFn()})));resetSessionGuards();
 safe(()=>win?.__agPrismSetting?.(JSON.stringify({key:'contextGuardMode',value:norm})));
 safe(()=>{const st=(win?.__agPrism||G?.__agPrism)?.getState?.();if(st?.cfg)st.cfg.contextGuardMode=norm});
-if(norm!=='auto'){stopCountdown();clearVerify();clearResult();if(pillState&&pillState.state!=='fallback')pillState={state:'confirm',usedPct:pillState.usedPct??lastSnapshot?.usedPct}}
+if(norm!=='auto'){stopCountdown();clearVerify();clearResult();if(pillState&&pillState.state!=='fallback')pillState={state:'notify',usedPct:pillState.usedPct??lastSnapshot?.usedPct}}
 if(isSleep()){renderCardSection();renderPill()}else void evaluateNow();
 };
 const getStatus=()=>{
 if(destroyed)return{status:'destroyed',state:'destroyed',labelKey:'off',tone:''};
 const st=pillState?.state,state=st||(cdState?'countdown':cfg.threshold==='off'?'off':'idle');
-return{status:!cfg.enabled||cfg.threshold==='off'?'off':(st?'active':'idle'),state,labelKey:st?(UI.STATE_KEY?.[st]||'off'):(cdState?'countdownPrefix':'off'),tone:st==='result'?'ok':(cdState||st==='queued'||st==='fallback'||st==='confirm'?'warn':'')};
+return{status:!cfg.enabled||cfg.threshold==='off'?'off':(st?'active':'idle'),state,labelKey:st?(UI.STATE_KEY?.[st]||'off'):(cdState?'countdownPrefix':'off'),tone:st==='result'?'ok':(cdState||st==='queued'||st==='fallback'||st==='notify'?'warn':'')};
 };
 const handleCidChange=(nextCid)=>{if(lastObservedCid&&nextCid!==lastObservedCid){navEpoch+=1;invDom();clearPendingState()}lastObservedCid=nextCid};
 // Opt4 严格读写分离：先集中读布局/状态，再写 DOM；await 后仅做 1 次 fresh=true 核验
@@ -282,8 +282,8 @@ if(snoozeUntil&&nowFn()>=snoozeUntil)snoozedSessions.delete(snap.cascadeId);
 if(snap.usedPct<th||sess.autoSentAtPct!==null||Boolean(sess.lastAutoSentAtMs&&nowFn()-sess.lastAutoSentAtMs<AUTO_SEND_COOLDOWN_MS)||canceledSessions.has(snap.cascadeId)){
 stopCountdown();if(snap.usedPct<th&&pillState&&pillState.state!=='fallback'&&pillState.state!=='compacting'&&pillState.state!=='result')clearPill();return snap;
 }
-if(cfg.mode!=='auto'){stopCountdown();if(!pillState||pillState.state==='queued'||pillState.state==='snoozed')setPill('confirm');return snap}
-if(!pillState||pillState.state==='confirm'||pillState.state==='snoozed'||pillState.state==='off')setPill('queued');
+if(cfg.mode!=='auto'){stopCountdown();if(!pillState||pillState.state==='queued'||pillState.state==='snoozed')setPill('notify');return snap}
+if(!pillState||pillState.state==='notify'||pillState.state==='snoozed'||pillState.state==='off')setPill('queued');
 startCountdown({...snap,draft,streaming,pendingApproval});return snap;
 };
 const onScrollAct=()=>{if(!destroyed)lastUserScrollAtMs=nowFn()};

@@ -3916,8 +3916,10 @@ test('30. Wave A+B Track B wiring: 13 store defaults, Appearance fonts/customCss
   assert.equal(state.config.compactThreshold, '85');
   const cmRow = wsHost.querySelector('[data-prism-key="contextGuardMode"]');
   assert.ok(cmRow, 'contextGuardMode segmented control must render under contextGuard subparams');
-  cmRow.querySelector('[data-value="confirm"]').click();
-  assert.equal(state.config.contextGuardMode, 'confirm');
+  assert.equal(cmRow.querySelector('[data-value="confirm"]'), null, 'legacy confirm option must be removed');
+  cmRow.querySelector('[data-value="notify"]').click();
+  assert.equal(state.config.contextGuardMode, 'notify');
+  assert.equal(storeMod.normCfgVal('contextGuardMode', 'confirm'), 'notify');
   assert.ok(wsHost.querySelector('[data-testid="prism-ws-contextGuard-hint"]'));
 
   const vtSw = wsHost.querySelector('[data-prism-key="sidePanelVerticalTabs"]').querySelector('[role="switch"]');

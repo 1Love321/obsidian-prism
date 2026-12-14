@@ -853,7 +853,7 @@ namespace AgyClaudeStyle
             {"chatFont","default","default,system-sans,noto-sans,inter,harmony,custom"},{"uiFontSize","default","default,12px,14px,16px"},{"codeFont","default","default,jetbrains,cascadia,sfmono,custom"},{"ambientIntensity","100","0,35,70,100"},
             {"darkAura","subtle","subtle,balanced,vivid"},{"thoughtView","immersive","immersive,bilingual"},{"omniModule","on","O"},{"linkTarget","builtin","builtin,external"},{"sidebarStudio","off","O"},{"hostLocalization","auto","A"},
             {"autoUpdate","off","O"},{"updateChannel","stable","stable,beta"},{"sidePanelVerticalTabs","off","O"},{"customCss","off","O"},{"uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"},
-            {"terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"},{"promptEnhancer","off","O"},{"contextGuard","off","O"},{"compactThreshold","80","off,75,80,85,90"},{"contextGuardMode","auto","auto,confirm,notify"},{"storageGuard","on","O"},{"hostPerf","on","O"},{"composerDrafts","off","O"},{"inlineDiff","on","O"},{"strictInputFocus","on","O"},{"batterySaver","off","O"},{"codexFlow","on","O"},{"sideStage","on","O"},{"sideStageMiniPod","off","O"},{"nativeSkin","on","O"}
+            {"terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"},{"promptEnhancer","off","O"},{"contextGuard","off","O"},{"compactThreshold","80","off,75,80,85,90"},{"contextGuardMode","auto","auto,notify"},{"storageGuard","on","O"},{"hostPerf","on","O"},{"composerDrafts","off","O"},{"inlineDiff","on","O"},{"strictInputFocus","on","O"},{"batterySaver","off","O"},{"codexFlow","on","O"},{"sideStage","on","O"},{"sideStageMiniPod","off","O"},{"nativeSkin","on","O"}
         };
         private static readonly string[] BoolSchemaDefaultTrueKeys = new string[]{"homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"};
         private static readonly string[] BoolSchemaDefaultFalseKeys = new string[]{"ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard","telemetryPassiveQuotaOnly"};
@@ -1097,6 +1097,7 @@ namespace AgyClaudeStyle
             for (int i = 0; i < BoolToOnOffKeys.Length; i++) if (res.TryGetValue(BoolToOnOffKeys[i], out o) && o is bool) res[BoolToOnOffKeys[i]] = (bool)o ? "on" : "off";
             foreach (string pk in new[]{"palette","preAstraPalette"}) if (res.TryGetValue(pk, out o) && string.Equals(o as string, "claude", StringComparison.Ordinal)) res[pk] = "warm";
             if (res.TryGetValue("performanceMode", out o) && o is string) { string ps = (string)o; if (ps == "auto") res["performanceMode"] = "balanced"; else if (ps == "eco") res["performanceMode"] = "performance"; }
+            if (res.TryGetValue("contextGuardMode", out o) && string.Equals(o as string, "confirm", StringComparison.OrdinalIgnoreCase)) res["contextGuardMode"] = "notify";
             if (res.TryGetValue("mascot", out o) && o is string) {
                 string ms = (string)o;
                 if (string.Equals(ms, "dual", StringComparison.Ordinal)) res["mascot"] = "crab";

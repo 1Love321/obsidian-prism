@@ -481,7 +481,7 @@ function createCh23Ch24Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
     const bootCfg = buildBootConfigSlice(cfg, 'contextGuard', {
       contextGuard: cfg.contextGuard,
       compactThreshold: cfg.compactThreshold || '80',
-      contextGuardMode: cfg.contextGuardMode || 'auto',
+      contextGuardMode: cfg.contextGuardMode === 'confirm' ? 'notify' : (cfg.contextGuardMode || 'auto'),
       language: lang,
       lang,
       motionLevel: cfg.motionLevel || 'ultra',

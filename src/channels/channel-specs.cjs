@@ -486,7 +486,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     probeLines: stdProbe('hasContextGuard', 'contextGuardCodeHash', '__agPrismContextGuard', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: { skippedField: 'contextGuardSkipped', cdpShouldFn: 'shouldEnableContextGuard', cdpBuildFn: 'buildContextGuardChannel', cdpRemoveConst: 'CONTEXT_GUARD_REMOVE_EXPRESSION' },
     defaultShouldEnable: (cfg) => cfg?.contextGuard === 'on' || cfg?.contextGuard === true,
-    cfgSig: (cfg) => (cfg?.contextGuard === 'on' || cfg?.contextGuard === true ? `on:${String(cfg?.compactThreshold || '80')}:${String(cfg?.contextGuardMode || 'auto')}:${resolveChannelLocaleSig(cfg)}` : 'off'),
+    cfgSig: (cfg) => (cfg?.contextGuard === 'on' || cfg?.contextGuard === true ? `on:${String(cfg?.compactThreshold || '80')}:${cfg?.contextGuardMode === 'confirm' ? 'notify' : String(cfg?.contextGuardMode || 'auto')}:${resolveChannelLocaleSig(cfg)}` : 'off'),
   }),
   defineSpec({
     id: 'composerDrafts', channelNumber: 25, order: 250, tier: 'addon', topLevelPack: true,
