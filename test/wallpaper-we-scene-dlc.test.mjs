@@ -411,6 +411,17 @@ test('ChannelServiceManager + createWallpaperService(rootDir) 共享插件 dlc �
       platform: 'win32',
       arch: 'x64',
       execFileImpl: (_f, _a, _o, cb) => cb(new Error('mock'), '', ''),
+      detectEnvironmentImpl: async () => ({
+        ok: true,
+        supported: true,
+        platform: 'win32',
+        weFound: true,
+        weExe: 'C:\\Steam\\wallpaper64.exe',
+        ffmpegFound: true,
+        ffmpegExe: 'C:\\ffmpeg\\ffmpeg.exe',
+        preferredEncoder: 'libx264',
+        wgcAvailable: false,
+      }),
     });
     const envRes = await directSvc.handleRpc('we-scene-env', {});
     assert.equal(envRes.dlcInstalled, true);

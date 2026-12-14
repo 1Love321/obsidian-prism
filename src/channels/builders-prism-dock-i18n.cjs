@@ -166,7 +166,7 @@ function compileFallbackI18nPart(i18nEntries, i18nData, targetLocale = 'en') {
     .filter(Boolean)
     .join(';\n');
   if (!rawMin) return '';
-  return `${rawMin};(()=>{const g=typeof globalThis!=="undefined"?globalThis:window,r=g.__agPrismDockI18n;if(r&&r.packs){const k=new Set(${JSON.stringify(keep)});for(const l of Object.keys(r.packs))if(!k.has(l))delete r.packs[l]}})()`;
+  return `${rawMin};(()=>{const g=typeof globalThis!=="undefined"?globalThis:window,r=g.__agPrismDockI18n;if(r&&r.packs){const k=new Set(${serializeJsonForEval(keep)});for(const l of Object.keys(r.packs))if(!k.has(l))delete r.packs[l]}})()`;
 }
 
 module.exports = {
