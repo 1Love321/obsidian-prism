@@ -103,7 +103,7 @@ export function fallbackQuotaFromUserStatus(user, now = Date.now()) {
       winKey = /week|7d|7_days/i.test(qi.window) ? 'weekly' : '5h';
     } else if (resetTime) {
       const resetMs = Date.parse(resetTime);
-      if (Number.isFinite(resetMs) && resetMs - now > 12 * 3600 * 1000) {
+      if (Number.isFinite(resetMs) && resetMs - now > 6 * 3600 * 1000) {
         winKey = 'weekly';
       }
     }
