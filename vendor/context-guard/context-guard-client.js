@@ -253,28 +253,74 @@
     };
 
     const scheduleAutoCompact = (snap, sc, backgroundHeld) => {
-      const fire = () => {
+      const fire = async () => {
         settleTimer = null;
         const pending = pendingSettle; pendingSettle = null;
         if (destroyed || isSleep() || cfg.threshold === 'off') return;
-        const curSnap = lastSnapshot && lastSnapshot.cascadeId === (pending?.cid || snap.cascadeId) && lastSnapshot.verifiedCid === true ? lastSnapshot : null;
-        const useSnap = curSnap || pending?.snap || snap;
-        const postSc = verifyScope(pending?.cid || snap.cascadeId, pending?.epoch ?? sc.epoch, pending?.cv || sc.cv, useSnap);
-        if (!postSc.ok) { lastSnapshot = null; return; }
-        const nowMs = nowFn(), thNum = cfg.threshold === 'off' ? Infinity : Number(cfg.threshold), sess = getSess(postSc.cid);
-        if (!Number.isFinite(useSnap?.usedPct) || useSnap.usedPct < thNum || sess.inFlight || sess.autoSentAtPct !== null || isNativeGuarded(sess, useSnap.usedPct, nowMs) || Boolean(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) {
+        const targetCid = pending?.cid || snap.cascadeId;
+        const targetEpoch = pending?.epoch ?? sc.epoch;
+        const targetCv = pending?.cv || sc.cv;
+        const preSc = verifyScope(targetCid, targetEpoch, targetCv, null);
+        if (!preSc.ok) { lastSnapshot = null; return; }
+        let freshSnap = null;
+        if (typeof shield.sampleContextSnapshotHelper === 'function') {
+          const cidSt = getCidState(preSc.cv, false);
+          const mySeq = ++sampleSeq;
+          freshSnap = await Promise.resolve(shield.sampleContextSnapshotHelper({
+            doc, win, options, navEpoch: preSc.epoch, convView: preSc.cv,
+            cid: preSc.cid, urlCid: cidSt.urlCid, paneCid: cidSt.paneCid, cidMismatch: cidSt.cidMismatch,
+            fiberCache: domCache.fiber, routeKey: readRouteUrl(),
+          }));
+          if (mySeq !== sampleSeq || destroyed || isSleep() || cfg.threshold === 'off') return;
+        } else {
+          const curSnap = lastSnapshot && lastSnapshot.cascadeId === targetCid && lastSnapshot.verifiedCid === true ? lastSnapshot : null;
+          freshSnap = curSnap || pending?.snap || snap;
+        }
+        if (!freshSnap || freshSnap.cidMismatch || freshSnap.verifiedCid !== true || !Number.isFinite(freshSnap.usedPct)) {
+          lastSnapshot = null;
           if (phase === 'waiting') { phase = 'idle'; renderCardSection(); }
           return;
         }
-        const postBusy = readBusy(postSc.cid, postSc.cv, useSnap);
-        const blocker = blockerFromBusy(postBusy);
+        const postSc = verifyScope(targetCid, targetEpoch, targetCv, freshSnap);
+        if (!postSc.ok) { lastSnapshot = null; return; }
+        lastSnapshot = freshSnap;
+        const nowMs = nowFn(), thNum = cfg.threshold === 'off' ? Infinity : Number(cfg.threshold), sess = getSess(postSc.cid);
+        const prevSeenPct = sess.lastSeenPct, curNoticeCount = shield.noticeCount?.(postSc.cv, doc) || 0;
+        const countUp = freshSnap.compactedCount > sess.lastCompactedCount;
+        const noticeDrop = curNoticeCount > sess.lastNoticeCount && prevSeenPct !== null && freshSnap.usedPct < prevSeenPct;
+        const estAfterDrop = freshSnap.estimatedAfterCompaction === true && Number.isFinite(prevSeenPct) && prevSeenPct - freshSnap.usedPct >= 5;
+        if (countUp || noticeDrop || estAfterDrop) {
+          sess.lastCompactedCount = Math.max(sess.lastCompactedCount, freshSnap.compactedCount);
+          sess.lastNoticeCount = Math.max(sess.lastNoticeCount, curNoticeCount);
+          sess.noticeJitterAtMs = 0; sess.lastNativeCompactAtMs = nowMs; sess.nativeCompactedBaselinePct = freshSnap.usedPct;
+          sess.autoSentAtPct = null; sess.lowDropStreak = 0; blockedReason = ''; sess.lastSeenPct = freshSnap.usedPct;
+          if (Number.isFinite(prevSeenPct) && prevSeenPct - freshSnap.usedPct >= 5) { toDone(prevSeenPct, freshSnap.usedPct); return; }
+          if (phase === 'waiting' || phase === 'error') { phase = 'idle'; lastError = ''; }
+          renderCardSection();
+          return;
+        }
+        let noticeJitter = false;
+        if (curNoticeCount > sess.lastNoticeCount) {
+          if (!sess.noticeJitterAtMs) sess.noticeJitterAtMs = nowMs;
+          if (nowMs - sess.noticeJitterAtMs < NOTICE_JITTER_MS) noticeJitter = true;
+          else { sess.lastNoticeCount = curNoticeCount; sess.noticeJitterAtMs = 0; }
+        } else sess.noticeJitterAtMs = 0;
+        sess.lastSeenPct = freshSnap.usedPct;
+        const nativeGuard = isNativeGuarded(sess, freshSnap.usedPct, nowMs);
+        const reboundHold = sess.lastDoneAfterPct !== null && freshSnap.usedPct < sess.lastDoneAfterPct + 5 && sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS;
+        if (nativeGuard || reboundHold || freshSnap.usedPct < thNum || sess.inFlight || sess.autoSentAtPct !== null || Boolean(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) {
+          if (phase === 'waiting') { phase = 'idle'; renderCardSection(); }
+          return;
+        }
+        const postBusy = readBusy(postSc.cid, postSc.cv, freshSnap);
+        const blocker = blockerFromBusy(postBusy, noticeJitter);
         if (blocker) { blockedReason = blocker; phase = 'waiting'; renderCardSection(); return; }
-        void triggerSilentCompact(postSc.cid, { expectedEpoch: postSc.epoch, expectedCv: postSc.cv, backgroundHeld: postBusy.subagentOrTaskBusy, snap: useSnap, manual: false });
+        void triggerSilentCompact(postSc.cid, { expectedEpoch: postSc.epoch, expectedCv: postSc.cv, backgroundHeld: postBusy.subagentOrTaskBusy, snap: freshSnap, manual: false });
       };
-      if (SETTLE_MS === 0) { fire(); return; }
+      if (SETTLE_MS === 0) { void fire(); return; }
       if (pendingSettle && pendingSettle.cid === snap.cascadeId && pendingSettle.epoch === sc.epoch) { pendingSettle.snap = snap; pendingSettle.backgroundHeld = backgroundHeld; return; }
       stopSettle(); pendingSettle = { cid: snap.cascadeId, epoch: sc.epoch, cv: sc.cv, snap, backgroundHeld };
-      settleTimer = unrefTimer(setTimeout(fire, SETTLE_MS));
+      settleTimer = unrefTimer(setTimeout(() => { void fire(); }, SETTLE_MS));
     };
 
     const persistThreshold = (nextVal) => {

@@ -660,3 +660,96 @@ test('A1/A2/A3/A4/A5/A6 + B1/B2/B3 context-guard hardening regressions', async (
     assert.ok(String(packs[loc]?.wsContextGuardSafeHint || '').includes('/compact'), `missing /compact hint in ${loc}`);
   }
 });
+
+test('Regression #712-1: fire() re-samples live snapshot and cancels on drop below threshold, offline, or native compaction', async () => {
+  const CID = 'eeeeeeee-2222-4333-8444-555555555555';
+  for (const mode of ['drop', 'offline', 'native-compact']) {
+    const h = createFlowHarness({ cid: CID, lang: 'en' });
+    let phase = 0;
+    let rpcCalls = 0;
+    const ctrl = cgClient.createContextGuardController({
+      win: h.win, doc: h.doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false, settleMs: 40,
+      getContextSnapshot: async () => {
+        if (phase === 0) return { cascadeId: CID, verifiedCid: true, usedFraction: 0.88, compactedCount: 0, streaming: false, pendingApproval: false };
+        if (mode === 'drop') return { cascadeId: CID, verifiedCid: true, usedFraction: 0.45, compactedCount: 0, streaming: false, pendingApproval: false };
+        if (mode === 'offline') return { cascadeId: CID, verifiedCid: true, connection: 'offline', usedFraction: 0.88, compactedCount: 0 };
+        return { cascadeId: CID, verifiedCid: true, usedFraction: 0.81, compactedCount: 1, compacted: true, estimatedAfterCompaction: true, streaming: false, pendingApproval: false };
+      },
+      sendSilentCompactRpc: async () => { rpcCalls += 1; return { ok: true }; },
+    });
+    await ctrl.evaluateNow();
+    phase = 1;
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(rpcCalls, 0, `fire() must cancel RPC for mode=${mode}`);
+    if (mode === 'native-compact') assert.equal(ctrl.getStatus().state, 'done');
+    ctrl.destroy();
+  }
+});
+
+test('Regression #712-2: rejects nested speed.restoredFromHistory, transcriptRestoredFromHistory, and stale flags even when connection=live', async () => {
+  const CID = 'ffffffff-2222-4333-8444-555555555555';
+  const h = createFlowHarness({ cid: CID, lang: 'en' });
+  h.pulseHost.remove();
+  let curPayload = null;
+  let rpcCalls = 0;
+  h.win.__agPrismMetricsBridge = { getMetrics: async () => curPayload };
+  const ctrl = cgClient.createContextGuardController({
+    win: h.win, doc: h.doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false, settleMs: 0,
+    sendSilentCompactRpc: async () => { rpcCalls += 1; return { ok: true }; },
+  });
+  for (const patch of [
+    { speed: { conversationId: CID, restoredFromHistory: true, context: { usedFraction: 0.86 } } },
+    { speed: { conversationId: CID, transcriptRestoredFromHistory: true, context: { usedFraction: 0.86 } } },
+    { stale: true, speed: { conversationId: CID, context: { usedFraction: 0.86 } } },
+  ]) {
+    curPayload = { connection: 'live', conversationId: CID, ...patch };
+    const snap = await ctrl.evaluateNow();
+    assert.equal(snap.verifiedCid, false);
+    assert.equal(snap.usedPct, null);
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(rpcCalls, 0);
+  ctrl.destroy();
+});
+
+test('Regression #712-3: tab-mode /btw & subagent containers are treated as side panel while maximized floating main composer is exempted', () => {
+  const h = createFlowHarness({ lang: 'en' });
+  h.pulseHost.remove();
+  const scope = h.makeEl('div');
+  scope.setAttribute('data-side-panel-focus-scope', 'true');
+  h.doc.body.appendChild(scope);
+
+  for (const [attr, val] of [
+    ['data-side-panel-body', '1'],
+    ['data-testid', 'side-question-tab-conversation'],
+    ['data-testid', 'side-question-tab-content'],
+    ['data-testid', 'side-question-tab-composer'],
+    ['data-testid', 'subagent-tab-content'],
+    ['data-testid', 'subagent-tab-composer'],
+  ]) {
+    const box = h.makeEl('div');
+    box.setAttribute(attr, val);
+    const sideBar = h.makeEl('div');
+    sideBar.setAttribute('id', 'ag-prism-pulse-bar');
+    box.appendChild(sideBar);
+    scope.appendChild(box);
+    assert.equal(cgShield.inSidePanel(sideBar), true, `expected ${attr}=${val} inSidePanel=true`);
+  }
+
+  const floatHost = h.makeEl('div');
+  floatHost.setAttribute('data-testid', 'aux-pane-floating-composer');
+  const mainBar = h.makeEl('div');
+  mainBar.setAttribute('id', 'ag-prism-pulse-bar');
+  floatHost.appendChild(mainBar);
+  scope.appendChild(floatHost);
+  assert.equal(cgShield.inSidePanel(mainBar), false);
+  assert.equal(cgShield.getPulseHost(h.doc, h.convView), mainBar);
+
+  const pillHost = h.makeEl('div');
+  pillHost.className = 'agy-floating-composer-pill';
+  const pillBar = h.makeEl('div');
+  pillBar.setAttribute('data-ag-prism-pulse-bar', 'true');
+  pillHost.appendChild(pillBar);
+  scope.appendChild(pillHost);
+  assert.equal(cgShield.inSidePanel(pillBar), false);
+});

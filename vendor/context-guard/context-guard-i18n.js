@@ -33,7 +33,7 @@
     '@@SEL',
     'CONV\t~conversation-view"]',
     'VIEWPORT\t~autoscroll-viewport"]',
-    'SIDE_PANEL\t[data-side-panel-focus-scope="true"],~side-question-panel"],~subagent-tab-conversation"]',
+    'SIDE_PANEL\t[data-side-panel-focus-scope="true"],[data-side-panel-body],~side-question-panel"],~side-question-conversation"],~side-question-tab-conversation"],~side-question-tab-content"],~side-question-tab-composer"],~subagent-tab-conversation"],~subagent-tab-content"],~subagent-tab-composer"]',
     'DIFF_SKIP\t~changed-files-card"],.monaco-diff-editor',
     'APPROVAL_BOX\t~ask-question-entry"],~ask-question-option"],~run-command-confirmation"],~command-approval-card"],~tool-approval-card"],~takeover-banner"],~takeover-dialog"],~user-takeover-prompt"],~permission-prompt"],~confirm-action-card"]',
     'APPROVAL_BTN\t~run-command-button"],~run-command-confirm-button"],~accept-command-button"],~approve-command-button"],~approve-tool-button"],~takeover-continue-button"]',

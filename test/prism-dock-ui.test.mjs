@@ -5211,7 +5211,7 @@ test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle 
   assert.ok(banner.textContent.includes('agy-claude-style') && banner.textContent.includes('chuanban'));
 });
 
-test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, and Workspace context-guard no longer shows Beta badge', async () => {
+test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, and Workspace context-guard displays Beta badge', async () => {
   const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
   const { doc, sandbox: win } = loadDockScripts([
     'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
@@ -5280,7 +5280,7 @@ test('Beta badges: mascot keeps primary System card + mascot tab header & first 
     const groupBeta = firstMascotGroup?.querySelector('.group-head')?.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
     assert.ok(groupBeta && groupBeta.classList.contains('is-warn'), 'mascot first group head must carry micro-badge.is-warn Beta badge');
 
-    // 3) Workspace tab: mascot header Beta hides, and context-guard card title no longer displays Beta badge
+    // 3) Workspace tab: mascot header Beta hides, and context-guard card title displays Beta badge
     dock.switchTab('workspace', 'telemetry');
     assert.equal(topBeta.hidden, true, 'mascot tab top Beta badge must hide on non-mascot tabs');
     assert.equal(topBeta.hasAttribute('hidden'), true);
@@ -5288,9 +5288,9 @@ test('Beta badges: mascot keeps primary System card + mascot tab header & first 
     const cgCard = mainEl.querySelector('[data-dock-section="context-guard"]');
     assert.ok(cgCard, 'Workspace telemetry subtab must render context-guard card');
     assert.ok(cgCard.querySelector('.prism-card-title'), 'context-guard card must still render .prism-card-title');
-    assert.equal(cgCard.querySelector('.module-name-row'), null, 'context-guard card header must not wrap title in Beta .module-name-row');
+    assert.ok(cgCard.querySelector('.module-name-row'), 'context-guard card header must wrap title in .module-name-row');
     const cgBeta = cgCard.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
-    assert.equal(cgBeta, undefined, 'context-guard card title must no longer carry a Beta badge');
+    assert.ok(cgBeta && cgBeta.classList.contains('is-warn'), 'context-guard card title must carry micro-badge.is-warn Beta badge');
   } finally {
     dock.destroy();
   }

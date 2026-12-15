@@ -48,7 +48,8 @@
     return el;
   }
 
-  const inSidePanel = (node) => Boolean(SEL.SIDE_PANEL && node?.closest?.(SEL.SIDE_PANEL));
+  const FLOATING_MAIN_SEL = '[data-testid="aux-pane-floating-composer"],.agy-floating-composer-pill';
+  const inSidePanel = (node) => Boolean(SEL.SIDE_PANEL && !node?.closest?.(FLOATING_MAIN_SEL) && node?.closest?.(SEL.SIDE_PANEL));
 
   function isNodeVisible(el) {
     if (!el || el.hidden === true || el.isConnected === false || getAttr(el, 'aria-hidden') === 'true' || getAttr(el, 'hidden') !== null) return false;
@@ -320,7 +321,7 @@
     return { mainStreaming, subagentOrTaskBusy, pendingApproval, hostCompacting: Boolean(detectHostCompacting(doc, convView)) };
   }
 
-  const isOfflineOrStalePayload = (p) => !p || p.connection === 'local-estimate' || p.source === 'local-estimate' || p.connection === 'offline' || p.connection === 'stale' || p.restoredFromHistory === true;
+  const isOfflineOrStalePayload = (p) => !p || p.connection === 'local-estimate' || p.source === 'local-estimate' || p.connection === 'offline' || p.connection === 'stale' || p.stale === true || p.restoredFromHistory === true || p.speed?.restoredFromHistory === true || p.speed?.transcriptRestoredFromHistory === true;
   const readCompactedCount = (p) => {
     const arr = p?.compactedAtStepIndices || p?.speed?.compactedAtStepIndices;
     if (Array.isArray(arr)) return arr.length;
@@ -369,7 +370,7 @@
         const liveUrl = checkUrl();
         if (liveUrl === false) return badSnap({ cidMismatch: true });
         const rawCid = typeof raw?.cascadeId === 'string' ? raw.cascadeId.trim().toLowerCase() : '';
-        if (!raw || raw.connection === 'offline' || raw.connection === 'stale' || raw.restoredFromHistory === true || !Number.isFinite(raw.usedFraction) || raw.verifiedCid === false || (hasOwn(raw, 'cascadeId') && !rawCid) || (rawCid && cid && rawCid !== cid)) return badSnap();
+        if (!raw || isOfflineOrStalePayload(raw) || !Number.isFinite(raw.usedFraction) || raw.verifiedCid === false || (hasOwn(raw, 'cascadeId') && !rawCid) || (rawCid && cid && rawCid !== cid)) return badSnap();
         const finalCid = rawCid || cid;
         if (liveUrl && finalCid && liveUrl !== finalCid) return badSnap({ cidMismatch: true });
         const res = { ...okSnap(raw.usedFraction, finalCid), compactedCount: readCompactedCount(raw), estimatedAfterCompaction: raw.estimatedAfterCompaction === true || raw.compacted === true };
@@ -556,7 +557,7 @@
 
   const api = Object.freeze({
     CARD_CSS, THRESHOLDS, THRESHOLD_ORDER, SCROLL_NAV_KEYS, markNoTranslate, makeEl, setText, resolveLocaleIdx, tCopy,
-    inSidePanel, isNodeVisible, isEditableTarget, findProtoDesc, engageScrollShield, findConvView, getPulseHost, noticeCount,
+    inSidePanel, isOfflineOrStalePayload, isNodeVisible, isEditableTarget, findProtoDesc, engageScrollShield, findConvView, getPulseHost, noticeCount,
     isStreamingHelper, hasPendingApprovalHelper, detectHostCompacting, findFiberCid, extractUrlCid, extractPaneCid, cidState,
     detectCascadeIdHelper, findHostServices, buildCompactPayload, sendSilentCompactRpc, readHostBusyState, readPanePulseBarPct,
     sampleContextSnapshotHelper, hookHistoryNav, mountBus, renderCardSection,
