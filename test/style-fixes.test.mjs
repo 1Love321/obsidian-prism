@@ -366,8 +366,7 @@ test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdr
   const sidecarOv = flatRules.find(
     (r) =>
       r.selector.includes('.group\\/headerbtn:hover [data-testid="sidecar-workspace-overlay"]') &&
-      r.body.includes('background-color:var(--sidebar)!important') &&
-      r.body.includes('linear-gradient(var(--sidebar-muted),var(--sidebar-muted))')
+      r.body.includes('linear-gradient(var(--sidebar-muted),var(--sidebar-muted)) var(--sidebar)!important')
   );
   assert.ok(sidecarOv, 'Issue #446: hovered sidecar-workspace-overlay must composite --sidebar-muted over opaque --sidebar');
 });
