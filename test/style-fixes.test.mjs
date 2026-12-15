@@ -362,4 +362,12 @@ test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdr
   );
   assert.ok(ovBrAfter, 'ag-ov-br::after rule must exist');
   assert.ok(ovBrAfter.body.includes('inset:0 0 auto 0') && ovBrAfter.body.includes('height:76px'), 'ag-ov-br::after must crop to top 76px');
+
+  const sidecarOv = flatRules.find(
+    (r) =>
+      r.selector.includes('.group\\/headerbtn:hover [data-testid="sidecar-workspace-overlay"]') &&
+      r.body.includes('background-color:var(--sidebar)!important') &&
+      r.body.includes('linear-gradient(var(--sidebar-muted),var(--sidebar-muted))')
+  );
+  assert.ok(sidecarOv, 'Issue #446: hovered sidecar-workspace-overlay must composite --sidebar-muted over opaque --sidebar');
 });
