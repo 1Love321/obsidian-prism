@@ -29,6 +29,7 @@
     'stFreed\t已释放\t已釋放\tFreed\t解放\t해제\tLiberado\tLibéré\tFrei\tAcildi\tGiải phóng\tLiberado',
     'stFailed\t未自动触发\t未自動觸發\tNot sent\t未実行\t미실행\tSin activar\tNon lancé\tNicht aktiv\tBaslamadi\tChưa chạy\tNão enviado',
     'stFailedTip\t后台未响应，可重试或输入 /compact\t背景未回應，可重試或輸入 /compact\tNo response; retry or /compact\t応答なし。再試行か /compact\t응답 없음. 재시도 또는 /compact\tSin respuesta; reintenta /compact\tSans réponse ; /compact\tKeine Antwort; /compact\tYanit yok; /compact yaz\tKhông phản hồi; thử /compact\tSem resposta; tente /compact',
+    'stWaitTip\t等待当前回复或审批结束后继续\t等待目前回覆或核准結束後繼續\tWaiting for current reply or approval to finish\t現在の応答または承認の完了を待機中\t현재 응답 또는 승인 완료 대기 중\tEsperando a que termine la respuesta o aprobación\tEn attente de la fin de la réponse ou validation\tWarte auf Abschluss von Antwort oder Freigabe\tMevcut yanit veya onay bitince devam eder\tĐang chờ phản hồi hoặc phê duyệt hoàn tất\tAguardando a resposta ou aprovação terminar',
     '@@SEL',
     'CONV\t~conversation-view"]',
     'VIEWPORT\t~autoscroll-viewport"]',
@@ -60,8 +61,8 @@
 
   // Pure ASCII monochrome charcoal (dark) & crisp paper (light) CSS, 0 cool blue, <= 1.6 KB
   const CARD_CSS =
-    '.ag-pcg-sec{--w:255,255,255;--fd:rgba(var(--w),.08);--tr:rgba(var(--w),.04);--tb:rgba(var(--w),.08);--ac:rgba(var(--w),.12);--ab:rgba(var(--w),.16);--at:var(--f,#ececef);--sh:none;--bc:var(--mu,#98989f);--bh:rgba(var(--w),.07);--hc:#f4f4f5;--pb:rgba(var(--w),.09);--ob:rgba(92,184,138,.12);--oc:#8ad6ae;--wb:rgba(218,166,74,.12);--wc:#dfaa4c;grid-column:1/-1;display:flex;flex-direction:column;gap:6px;margin:4px 0 0;padding:9px 0 1px;border-top:1px solid var(--d,var(--fd));font:500 11px/1.3 var(--ui,system-ui,sans-serif);color:var(--bc);min-width:0;box-sizing:border-box}' +
-    ':host([data-pv-light="1"]) .ag-pcg-sec{--w:24,24,24;--ac:#fff;--ab:rgba(24,24,24,.1);--at:#181818;--sh:0 1px 2px rgba(0,0,0,.07);--bc:#525252;--hc:#141414;--ob:rgba(22,128,85,.1);--oc:#146c48;--wb:rgba(196,120,20,.1);--wc:#9e5c0c}' +
+    '.ag-pcg-sec{--w:255,255,255;--fd:rgba(var(--w),.08);--tr:rgba(var(--w),.04);--tb:rgba(var(--w),.08);--ac:rgba(var(--w),.12);--ab:rgba(var(--w),.16);--at:var(--f,#ececef);--sh:none;--bc:var(--mu,#98989f);--bh:rgba(var(--w),.07);--hc:#f4f4f5;--pb:rgba(var(--w),.09);--ob:rgba(var(--w),.10);--oc:var(--at);--wb:rgba(var(--w),.07);--wc:var(--at);grid-column:1/-1;display:flex;flex-direction:column;gap:6px;margin:4px 0 0;padding:9px 0 1px;border-top:1px solid var(--d,var(--fd));font:500 11px/1.3 var(--ui,system-ui,sans-serif);color:var(--bc);min-width:0;box-sizing:border-box}' +
+    ':host([data-pv-light="1"]) .ag-pcg-sec{--w:24,24,24;--ac:#fff;--ab:rgba(24,24,24,.1);--at:#181818;--sh:0 1px 2px rgba(0,0,0,.07);--bc:#525252;--hc:#141414;--ob:rgba(24,24,24,.08);--oc:#181818;--wb:rgba(24,24,24,.06);--wc:#303030}' +
     '.ag-pcg-hd,.ag-pcg-row{display:flex;align-items:center;gap:6px;min-width:0}.ag-pcg-hd{justify-content:space-between}' +
     '.ag-pcg-lbl{font-weight:600;color:var(--at);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.ag-pcg-st{flex:none;padding:2px 7px;border-radius:99px;background:var(--tr);color:var(--bc);font-size:10px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}' +

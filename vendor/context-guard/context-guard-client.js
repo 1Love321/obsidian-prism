@@ -39,7 +39,7 @@
     let destroyed = false, blurred = false, pollTimer = null, settleTimer = null, pendingSettle = null;
     let verifyTimer = null, watchScope = null, resultTimer = null, doneInfo = null, rpcInFlight = null;
     let rpcSeq = 0, sampleSeq = 0, navEpoch = 0, phase = 'idle', blockedReason = '', lastError = '';
-    let lastObservedCid = '', lastRouteUrl = '', lastSnapshot = null, domBusUnsub = null;
+    let lastObservedCid = '', lastRouteUrl = '', lastSnapshot = null, domBusUnsub = null, pendingManualCid = '';
     const listeners = [], sessionState = new Map(), uiState = { cardSig: '' };
     const domCache = {
       cv: null, ph: null,
@@ -77,7 +77,7 @@
     const getSess = (cid) => {
       const key = cid || 'default-session';
       let sess = sessionState.get(key);
-      if (!sess) { sess = { autoSentAtPct: null, lastAutoSentAtMs: 0, lastCompactedCount: 0, lowDropStreak: 0, lastNoticeCount: 0, lastNativeCompactAtMs: 0, nativeCompactedBaselinePct: null, lastSeenPct: null, noticeJitterAtMs: 0, seenInit: false }; sessionState.set(key, sess); }
+      if (!sess) { sess = { inFlight: false, autoSentAtPct: null, lastDoneAfterPct: null, lastAutoSentAtMs: 0, lastCompactedCount: 0, lowDropStreak: 0, lastNoticeCount: 0, lastNativeCompactAtMs: 0, nativeCompactedBaselinePct: null, lastSeenPct: null, noticeJitterAtMs: 0, seenInit: false }; sessionState.set(key, sess); }
       return sess;
     };
 
@@ -86,7 +86,7 @@
       if (!cfg.enabled) return { status: 'off', state: 'off', labelKey: 'off', tone: '', statusText: '', statusTip: '' };
       const idx = shield.resolveLocaleIdx?.(cfg.lang, doc, win) ?? 2;
       if (phase === 'idle' && cfg.threshold === 'off') return { status: 'off', state: 'off', labelKey: 'off', tone: '', statusText: '', statusTip: '' };
-      if (phase === 'waiting') return { status: 'active', state: 'waiting', labelKey: 'stWaiting', tone: 'wait', statusText: '', statusTip: '' };
+      if (phase === 'waiting') return { status: 'active', state: 'waiting', labelKey: 'stWaiting', tone: 'wait', statusText: '', statusTip: shield.tCopy?.('stWaitTip', idx) || '' };
       if (phase === 'compacting') return { status: 'active', state: 'compacting', labelKey: 'stCompacting', tone: 'wait', statusText: '', statusTip: '' };
       if (phase === 'queued-ls') return { status: 'active', state: 'queued-ls', labelKey: 'stQueuedLs', tone: 'wait', statusText: '', statusTip: '' };
       if (phase === 'done') {
@@ -100,8 +100,20 @@
 
     const detachCardSection = () => { safe(() => uiState.cardSectionEl?.remove?.()); safe(() => uiState.cardStyleEl?.remove?.()); uiState.cardSectionEl = uiState.cardStyleEl = null; uiState.cardSig = ''; };
     const onCardAct = (act) => {
-      if (act === 'compact-now') void triggerSilentCompact(lastSnapshot?.cascadeId || detectCascadeId(null, true), { expectedEpoch: navEpoch, manual: true });
-      else if (typeof act === 'string' && act.startsWith('th:')) persistThreshold(act.slice(3));
+      if (act === 'compact-now') {
+        const curCv = findConvView(true);
+        const ph = getPulseHost(curCv);
+        if (!ph || shield.inSidePanel?.(ph)) return;
+        const barCv = ph.closest?.('[data-testid="conversation-view"]');
+        if (barCv && curCv && barCv !== curCv) return;
+        const targetCid = lastSnapshot?.cascadeId || detectCascadeId(curCv, true);
+        const barCid = String(ph.getAttribute?.('data-cascade-id') || ph.getAttribute?.('data-conversation-id') || ph.getAttribute?.('data-ag-prism-cid') || '').trim().toLowerCase();
+        const telSnap = safe(() => win?.__agPrismTelemetry?.getSnapshotForBar?.(ph));
+        const telCid = String(telSnap?.conversationId || telSnap?.cascadeId || telSnap?.speed?.conversationId || '').trim().toLowerCase();
+        if ((barCid && targetCid && barCid !== targetCid) || (telCid && targetCid && telCid !== targetCid)) return;
+        const useSnap = lastSnapshot && lastSnapshot.cascadeId === targetCid ? lastSnapshot : null;
+        void triggerSilentCompact(targetCid, { expectedEpoch: navEpoch, expectedCv: curCv, snap: useSnap, manual: true });
+      } else if (typeof act === 'string' && act.startsWith('th:')) persistThreshold(act.slice(3));
     };
     const renderCardSection = () => {
       if (!shield.renderCardSection) { detachCardSection(); return false; }
@@ -118,7 +130,7 @@
       doneInfo = { beforePct, afterPct, atMs: nowFn() }; phase = 'done'; renderCardSection();
       resultTimer = unrefTimer(setTimeout(() => { resultTimer = null; if (!destroyed && phase === 'done') toIdle(); }, RESULT_HOLD_MS));
     };
-    const clearPendingState = () => { sampleSeq += 1; lastSnapshot = null; blockedReason = ''; rpcInFlight = null; stopSettle(); clearVerify(); clearResult(); phase = 'idle'; lastError = ''; renderCardSection(); };
+    const clearPendingState = () => { sampleSeq += 1; lastSnapshot = null; blockedReason = ''; pendingManualCid = ''; rpcInFlight = null; stopSettle(); clearVerify(); clearResult(); phase = 'idle'; lastError = ''; renderCardSection(); };
     const syncNavEpoch = () => { const cur = readRouteUrl(); if (cur === lastRouteUrl) return false; lastRouteUrl = cur; navEpoch += 1; invalidateDom(); clearPendingState(); return true; };
     const handleCidChange = (nextCid) => { if (lastObservedCid && nextCid !== lastObservedCid) { navEpoch += 1; invalidateDom(); clearPendingState(); } lastObservedCid = nextCid; };
 
@@ -146,7 +158,12 @@
         const sess = getSess(sc.cid);
         sess.lastCompactedCount = Math.max(sess.lastCompactedCount, snap.compactedCount);
         sess.lastNoticeCount = Math.max(sess.lastNoticeCount, shield.noticeCount?.(sc.cv, doc) || 0);
-        if (pctOk) sess.lastSeenPct = snap.usedPct;
+        if (pctOk) {
+          sess.lastSeenPct = snap.usedPct;
+          sess.lastDoneAfterPct = snap.usedPct;
+          const thNow = cfg.threshold === 'off' ? Infinity : Number(cfg.threshold);
+          if (Number.isFinite(thNow) && snap.usedPct < thNow) { sess.autoSentAtPct = null; sess.lowDropStreak = 0; }
+        }
         toDone(sc.beforePct, pctOk ? snap.usedPct : sc.beforePct);
         return true;
       }
@@ -179,26 +196,54 @@
 
     const blockerFromBusy = (busy, noticeJitter = false) => (busy.pendingApproval ? 'pending-approval' : (busy.hostCompacting || noticeJitter) ? 'host-compacting' : busy.mainStreaming ? 'streaming' : '');
 
+    const isNativeGuarded = (sess, pct, nowMs) => {
+      const nativeCooldown = Boolean(sess.lastNativeCompactAtMs && nowMs - sess.lastNativeCompactAtMs < COOLDOWN_MS);
+      const nativeBaselineHold = sess.nativeCompactedBaselinePct !== null && pct < sess.nativeCompactedBaselinePct + 5;
+      if (!nativeCooldown && !nativeBaselineHold && sess.nativeCompactedBaselinePct !== null) sess.nativeCompactedBaselinePct = null;
+      return nativeCooldown || nativeBaselineHold;
+    };
+
     const triggerSilentCompact = async (expectedCid = '', txOpts = {}) => {
       const manual = txOpts.manual !== false;
       const cidSt = getCidState(txOpts.expectedCv || findConvView(true), true);
       const sc = verifyScope(expectedCid || cidSt.cid, txOpts.expectedEpoch, txOpts.expectedCv, null, true);
       if (!sc.ok) return fail(sc.reason);
-      if (rpcInFlight && rpcInFlight.cid === sc.cid && rpcInFlight.epoch === sc.epoch) return fail('busy');
+      const sess = getSess(sc.cid);
+      if (sess.inFlight || (rpcInFlight && rpcInFlight.cid === sc.cid && rpcInFlight.epoch === sc.epoch)) return fail('busy');
       const busy = readBusy(sc.cid, sc.cv, txOpts.snap || null);
       const blocker = blockerFromBusy(busy);
-      if (blocker) { blockedReason = blocker; stopSettle(); if (!manual && phase !== 'error') { phase = 'waiting'; renderCardSection(); } return fail(blocker); }
+      if (blocker) {
+        blockedReason = blocker;
+        stopSettle();
+        if (manual) pendingManualCid = sc.cid;
+        if (phase !== 'error' || manual) { phase = 'waiting'; renderCardSection(); }
+        return fail(blocker);
+      }
+      if (pendingManualCid === sc.cid) pendingManualCid = '';
       const backgroundHeld = txOpts.backgroundHeld !== undefined ? Boolean(txOpts.backgroundHeld) : busy.subagentOrTaskBusy;
       const snapRef = txOpts.snap || (lastSnapshot?.cascadeId === sc.cid ? lastSnapshot : null);
       const beforePct = Number.isFinite(snapRef?.usedPct) ? snapRef.usedPct : (Number(cfg.threshold) || 80);
       const beforeCount = Number(snapRef?.compactedCount) || 0;
       stopSettle(); clearVerify(); clearResult(); blockedReason = ''; lastError = '';
       const myTx = { seq: ++rpcSeq, cid: sc.cid, epoch: sc.epoch, cv: sc.cv, backgroundHeld };
+      sess.inFlight = true;
+      if (!manual) sess.lastAutoSentAtMs = nowFn();
       rpcInFlight = myTx; phase = backgroundHeld ? 'queued-ls' : 'compacting'; renderCardSection();
-      const res = await (shield.sendSilentCompactRpc ? shield.sendSilentCompactRpc(win, doc, sc.cid, sc.cv, { sendSilentCompactRpc: options.sendSilentCompactRpc, getHostServices: options.getHostServices, serviceCache: domCache.services }) : Promise.resolve({ ok: false, reason: 'shield-missing' }));
+      let res;
+      try {
+        res = await (shield.sendSilentCompactRpc ? shield.sendSilentCompactRpc(win, doc, sc.cid, sc.cv, { manual, sendSilentCompactRpc: options.sendSilentCompactRpc, getHostServices: options.getHostServices, serviceCache: domCache.services }) : Promise.resolve({ ok: false, reason: 'shield-missing' }));
+      } finally {
+        sess.inFlight = false;
+      }
       if (destroyed || rpcInFlight !== myTx || navEpoch !== myTx.epoch) { if (rpcInFlight === myTx) rpcInFlight = null; return fail('aborted'); }
       rpcInFlight = null;
-      const sess = getSess(sc.cid);
+      if (!manual && res?.reason === 'model-unavailable') {
+        sess.lastAutoSentAtMs = 0;
+        blockedReason = 'model-unavailable';
+        phase = 'waiting';
+        renderCardSection();
+        return fail('model-unavailable');
+      }
       sess.lastAutoSentAtMs = nowFn();
       if (!res?.ok) { toError(res?.reason || 'rpc-error'); return fail(lastError, res?.error ? { error: res.error } : undefined); }
       sess.autoSentAtPct = beforePct;
@@ -212,12 +257,19 @@
         settleTimer = null;
         const pending = pendingSettle; pendingSettle = null;
         if (destroyed || isSleep() || cfg.threshold === 'off') return;
-        const postSc = verifyScope(pending?.cid || snap.cascadeId, pending?.epoch ?? sc.epoch, pending?.cv || sc.cv, pending?.snap || snap);
+        const curSnap = lastSnapshot && lastSnapshot.cascadeId === (pending?.cid || snap.cascadeId) && lastSnapshot.verifiedCid === true ? lastSnapshot : null;
+        const useSnap = curSnap || pending?.snap || snap;
+        const postSc = verifyScope(pending?.cid || snap.cascadeId, pending?.epoch ?? sc.epoch, pending?.cv || sc.cv, useSnap);
         if (!postSc.ok) { lastSnapshot = null; return; }
-        const postBusy = readBusy(postSc.cid, postSc.cv, null);
+        const nowMs = nowFn(), thNum = cfg.threshold === 'off' ? Infinity : Number(cfg.threshold), sess = getSess(postSc.cid);
+        if (!Number.isFinite(useSnap?.usedPct) || useSnap.usedPct < thNum || sess.inFlight || sess.autoSentAtPct !== null || isNativeGuarded(sess, useSnap.usedPct, nowMs) || Boolean(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) {
+          if (phase === 'waiting') { phase = 'idle'; renderCardSection(); }
+          return;
+        }
+        const postBusy = readBusy(postSc.cid, postSc.cv, useSnap);
         const blocker = blockerFromBusy(postBusy);
         if (blocker) { blockedReason = blocker; phase = 'waiting'; renderCardSection(); return; }
-        void triggerSilentCompact(postSc.cid, { expectedEpoch: postSc.epoch, expectedCv: postSc.cv, backgroundHeld: postBusy.subagentOrTaskBusy, snap: pending?.snap || snap, manual: false });
+        void triggerSilentCompact(postSc.cid, { expectedEpoch: postSc.epoch, expectedCv: postSc.cv, backgroundHeld: postBusy.subagentOrTaskBusy, snap: useSnap, manual: false });
       };
       if (SETTLE_MS === 0) { fire(); return; }
       if (pendingSettle && pendingSettle.cid === snap.cascadeId && pendingSettle.epoch === sc.epoch) { pendingSettle.snap = snap; pendingSettle.backgroundHeld = backgroundHeld; return; }
@@ -253,30 +305,53 @@
       if (prevCid && snap.cascadeId !== prevCid) { stopSettle(); clearVerify(); clearResult(); phase = 'idle'; }
       const nowMs = nowFn();
       if (phase === 'done' && doneInfo && nowMs - doneInfo.atMs >= RESULT_HOLD_MS) { clearResult(); phase = 'idle'; }
-      const curNoticeCount = shield.noticeCount?.(postCv, doc) || 0, busy = readBusy(snap.cascadeId, postCv, snap);
       const sess = getSess(snap.cascadeId), thNum = cfg.threshold === 'off' ? Infinity : Number(cfg.threshold);
+      const hasManualPending = pendingManualCid === snap.cascadeId;
+      const idleLowBypass = (cfg.threshold === 'off' || (snap.usedPct < thNum && phase === 'idle')) && !watchScope && sess.seenInit && !hasManualPending && !snap.estimatedAfterCompaction && snap.compactedCount <= sess.lastCompactedCount;
+      if (idleLowBypass) {
+        blockedReason = ''; stopSettle();
+        sess.lastSeenPct = snap.usedPct;
+        sess.lowDropStreak = Number.isFinite(thNum) && snap.usedPct < thNum ? sess.lowDropStreak + 1 : 0;
+        if (sess.lowDropStreak >= 2 || (sess.lastDoneAfterPct !== null && snap.usedPct < thNum)) { sess.autoSentAtPct = null; sess.lowDropStreak = 0; }
+        if (phase === 'error' && !(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) { phase = 'idle'; lastError = ''; }
+        renderCardSection(); return snap;
+      }
+      const curNoticeCount = shield.noticeCount?.(postCv, doc) || 0, busy = readBusy(snap.cascadeId, postCv, snap);
       if (!sess.seenInit) { sess.seenInit = true; sess.lastCompactedCount = Math.max(sess.lastCompactedCount, snap.compactedCount); sess.lastNoticeCount = curNoticeCount; sess.lastSeenPct = snap.usedPct; }
-      const prevSeenPct = sess.lastSeenPct, isLow = Number.isFinite(thNum) && snap.usedPct <= thNum - 10;
-      sess.lowDropStreak = isLow ? sess.lowDropStreak + 1 : 0;
+      const prevSeenPct = sess.lastSeenPct, isBelowTh = Number.isFinite(thNum) && snap.usedPct < thNum;
+      sess.lowDropStreak = isBelowTh ? sess.lowDropStreak + 1 : 0;
 
       if (phase === 'compacting' || phase === 'queued-ls') {
         if (watchScope) {
           sess.lastCompactedCount = Math.max(sess.lastCompactedCount, snap.compactedCount);
           sess.lastNoticeCount = Math.max(sess.lastNoticeCount, curNoticeCount);
           sess.lastSeenPct = snap.usedPct;
-          if (isLow && sess.lowDropStreak >= 2) { sess.autoSentAtPct = null; sess.lowDropStreak = 0; }
+          if (isBelowTh && sess.lowDropStreak >= 2) { sess.autoSentAtPct = null; sess.lowDropStreak = 0; }
           if (!checkVerifySample(snap) && !checkVerifyTimeout(busy)) renderCardSection();
           return snap;
         }
         renderCardSection(); return snap;
       }
-      if (phase === 'done' || rpcInFlight) { sess.lastSeenPct = snap.usedPct; renderCardSection(); return snap; }
+      if (phase === 'done' || sess.inFlight || rpcInFlight) { sess.lastSeenPct = snap.usedPct; renderCardSection(); return snap; }
+
+      if (hasManualPending) {
+        const manBlocker = blockerFromBusy(busy);
+        if (!manBlocker) {
+          pendingManualCid = '';
+          blockedReason = '';
+          renderCardSection();
+          void triggerSilentCompact(snap.cascadeId, { expectedEpoch: navEpoch, expectedCv: postCv, backgroundHeld: busy.subagentOrTaskBusy, snap, manual: true });
+          return snap;
+        }
+        blockedReason = manBlocker; phase = 'waiting'; sess.lastSeenPct = snap.usedPct; renderCardSection(); return snap;
+      }
       if (cfg.threshold === 'off') { blockedReason = ''; stopSettle(); if (phase === 'waiting') phase = 'idle'; sess.lastSeenPct = snap.usedPct; renderCardSection(); return snap; }
 
-      // Native host self-compaction 3-case guard
+      // Native host self-compaction 3-case guard (incl. estimatedAfterCompaction sudden drop)
       const countUp = snap.compactedCount > sess.lastCompactedCount;
       const noticeDrop = curNoticeCount > sess.lastNoticeCount && prevSeenPct !== null && snap.usedPct < prevSeenPct;
-      if (countUp || noticeDrop) {
+      const estAfterDrop = snap.estimatedAfterCompaction === true && Number.isFinite(prevSeenPct) && prevSeenPct - snap.usedPct >= 5;
+      if (countUp || noticeDrop || estAfterDrop) {
         sess.lastCompactedCount = Math.max(sess.lastCompactedCount, snap.compactedCount);
         sess.lastNoticeCount = Math.max(sess.lastNoticeCount, curNoticeCount);
         sess.noticeJitterAtMs = 0; sess.lastNativeCompactAtMs = nowMs; sess.nativeCompactedBaselinePct = snap.usedPct;
@@ -292,16 +367,14 @@
         else { sess.lastNoticeCount = curNoticeCount; sess.noticeJitterAtMs = 0; }
       } else sess.noticeJitterAtMs = 0;
       sess.lastSeenPct = snap.usedPct;
-      if (isLow && sess.lowDropStreak >= 2) { sess.autoSentAtPct = null; sess.lowDropStreak = 0; }
+      if (isBelowTh && sess.lowDropStreak >= 2) { sess.autoSentAtPct = null; sess.lowDropStreak = 0; }
 
-      const nativeCooldown = Boolean(sess.lastNativeCompactAtMs && nowMs - sess.lastNativeCompactAtMs < COOLDOWN_MS);
-      const nativeBaselineHold = sess.nativeCompactedBaselinePct !== null && snap.usedPct < sess.nativeCompactedBaselinePct + 5;
-      if (!nativeCooldown && !nativeBaselineHold && sess.nativeCompactedBaselinePct !== null) sess.nativeCompactedBaselinePct = null;
-      const nativeGuard = nativeCooldown || nativeBaselineHold;
+      const nativeGuard = isNativeGuarded(sess, snap.usedPct, nowMs);
       const blocker = blockerFromBusy(busy, noticeJitter);
       if (blocker) { blockedReason = blocker; stopSettle(); if (snap.usedPct >= thNum && !nativeGuard && phase !== 'error') phase = 'waiting'; else if (phase === 'waiting') phase = 'idle'; renderCardSection(); return snap; }
       blockedReason = '';
-      if (nativeGuard || snap.usedPct < thNum || sess.autoSentAtPct !== null || Boolean(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) {
+      const reboundHold = sess.lastDoneAfterPct !== null && snap.usedPct < sess.lastDoneAfterPct + 5 && sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS;
+      if (nativeGuard || reboundHold || snap.usedPct < thNum || sess.autoSentAtPct !== null || Boolean(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) {
         stopSettle(); if (phase === 'waiting') phase = 'idle';
         if (snap.usedPct < thNum && phase === 'error' && !(sess.lastAutoSentAtMs && nowMs - sess.lastAutoSentAtMs < COOLDOWN_MS)) { phase = 'idle'; lastError = ''; }
         renderCardSection(); return snap;

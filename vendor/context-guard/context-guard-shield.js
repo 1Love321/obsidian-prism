@@ -66,7 +66,15 @@
   const findConvView = (doc) => qs(doc, `${SEL.CONV}[data-active="true"],${SEL.CONV}[data-focused="true"]`) || qs(doc, SEL.CONV);
   const getPulseHost = (doc, scope) => {
     const convView = scope || findConvView(doc);
-    return (convView && qs(convView, SEL.PULSE_BAR)) || doc?.getElementById?.('ag-prism-pulse-bar') || qs(doc, SEL.PULSE_BAR);
+    if (convView && inSidePanel(convView)) return null;
+    const isMainBar = (bar) => Boolean(bar && !inSidePanel(bar) && (!convView || !bar.closest?.(SEL.CONV) || bar.closest?.(SEL.CONV) === convView));
+    if (convView) {
+      const inside = qsa(convView, SEL.PULSE_BAR).find(isMainBar);
+      if (inside) return inside;
+    }
+    const byId = doc?.getElementById?.('ag-prism-pulse-bar');
+    if (isMainBar(byId)) return byId;
+    return qsa(doc, SEL.PULSE_BAR).find(isMainBar) || null;
   };
   const noticeCount = (scope, doc) => {
     const rootEl = scope || findConvView(doc);
@@ -159,10 +167,12 @@
 
   function pickModelFromStore(store, cascadeId) {
     const state = safe(() => store?.getState?.());
-    const byConv = cascadeId && cascadeId !== 'default-session' ? state?.modelSelection?.byConversation?.[cascadeId]?.value : undefined;
-    const defVal = state?.modelSelection?.default?.value;
-    const firstCfg = state?.userStatus?.cascadeModelConfigData?.clientModelConfigs?.[0]?.modelOrAlias?.model;
-    return byConv ?? defVal ?? firstCfg ?? state?.userStatus?.defaultModelConfig?.value;
+    const byConvObj = cascadeId && cascadeId !== 'default-session' ? state?.modelSelection?.byConversation?.[cascadeId] : undefined;
+    const byConv = byConvObj?.model ?? byConvObj?.value;
+    const defVal = state?.modelSelection?.default?.model ?? state?.modelSelection?.default?.value;
+    const firstAlias = state?.userStatus?.cascadeModelConfigData?.clientModelConfigs?.[0]?.modelOrAlias;
+    const firstCfg = firstAlias?.choice?.value ?? firstAlias?.model;
+    return byConv ?? defVal ?? firstCfg ?? state?.userStatus?.defaultModelConfig?.model ?? state?.userStatus?.defaultModelConfig?.value;
   }
 
   function inspectCandidate(val, found) {
@@ -171,7 +181,8 @@
     if (!found.ls && typeof val.languageServerClient?.sendUserCascadeMessage === 'function') found.ls = val.languageServerClient;
     if (!found.store && typeof val.getState === 'function' && typeof val.dispatch === 'function') found.store = val;
     if (!found.agentMgr && typeof val.peek === 'function' && typeof val.getState !== 'function') found.agentMgr = val;
-    if (found.inputModelValue === undefined && val.currentModelConfig?.value !== undefined && val.currentModelConfig.value !== null) found.inputModelValue = val.currentModelConfig.value;
+    const cfgMod = val.currentModelConfig?.model ?? val.currentModelConfig?.value ?? val.currentModelConfig?.choice?.value;
+    if (found.inputModelValue === undefined && cfgMod !== undefined && cfgMod !== null && cfgMod !== '') found.inputModelValue = cfgMod;
     if (!found.compactInfo && Array.isArray(val.slashCommandItems)) {
       const hit = val.slashCommandItems.find((item) => item?.title === 'compact' || item?.info?.name === 'compact');
       if (hit?.info && typeof hit.info === 'object') found.compactInfo = hit.info;
@@ -267,24 +278,28 @@
     };
   }
 
+  const hasModelVal = (svcs) => svcs?.modelValue !== undefined && svcs?.modelValue !== null && svcs?.modelValue !== '';
+
   async function sendSilentCompactRpc(win, doc, cascadeId, convView, opts = {}) {
     if (!cascadeId || cascadeId === 'default-session') return { ok: false, reason: 'no-cid' };
     const getSvc = (force) => (typeof opts.getHostServices === 'function'
       ? opts.getHostServices({ win, doc, cascadeId, convView, force })
       : findHostServices(doc, win, opts.serviceCache || null, force, cascadeId, convView));
+    const isCustom = typeof opts.sendSilentCompactRpc === 'function';
     let services = getSvc(Boolean(opts.forceScan));
-    if (typeof opts.sendSilentCompactRpc !== 'function' && (!services?.ls || typeof services.ls.sendUserCascadeMessage !== 'function') && !opts.forceScan) {
+    if (!isCustom && (!services?.ls || typeof services.ls.sendUserCascadeMessage !== 'function' || (opts.manual === false && !hasModelVal(services))) && !opts.forceScan) {
       services = getSvc(true);
     }
     const payload = buildCompactPayload(cascadeId, services);
     try {
-      if (typeof opts.sendSilentCompactRpc === 'function') {
+      if (isCustom) {
         const customRes = await opts.sendSilentCompactRpc({ cascadeId, convView, payload, services, win, doc });
         if (customRes === false) return { ok: false, reason: 'rpc-error', error: 'rejected' };
         if (customRes && typeof customRes === 'object' && customRes.ok === false) return { ok: false, reason: customRes.reason || 'rpc-error', error: customRes.error || '' };
         return { ok: true, method: customRes?.method || 'rpc', payload };
       }
       if (!services?.ls || typeof services.ls.sendUserCascadeMessage !== 'function') return { ok: false, reason: 'rpc-unavailable' };
+      if (opts.manual === false && !hasModelVal(services)) return { ok: false, reason: 'model-unavailable' };
       await services.ls.sendUserCascadeMessage(payload);
       return { ok: true, method: 'rpc', payload };
     } catch (err) {
@@ -305,6 +320,15 @@
     return { mainStreaming, subagentOrTaskBusy, pendingApproval, hostCompacting: Boolean(detectHostCompacting(doc, convView)) };
   }
 
+  const isOfflineOrStalePayload = (p) => !p || p.connection === 'local-estimate' || p.source === 'local-estimate' || p.connection === 'offline' || p.connection === 'stale' || p.restoredFromHistory === true;
+  const readCompactedCount = (p) => {
+    const arr = p?.compactedAtStepIndices || p?.speed?.compactedAtStepIndices;
+    if (Array.isArray(arr)) return arr.length;
+    const cnt = Number(p?.compactedCount ?? p?.speed?.context?.compactedCount ?? p?.context?.compactedCount);
+    if (Number.isFinite(cnt) && cnt > 0) return Math.floor(cnt);
+    return (p?.compacted === true || p?.speed?.context?.compacted === true || p?.context?.compacted === true) ? 1 : 0;
+  };
+
   function readPanePulseBarPct(cid, cv, win) {
     if (!GUID_RE.test(cid) || !cv) return null;
     const urlCid = extractUrlCid(win);
@@ -321,7 +345,7 @@
       if (barCid && barCid !== cid) continue;
       const ts = telApi?.getSnapshotForBar ? safe(() => telApi.getSnapshotForBar(bar)) : null;
       const telCid = lower(ts?.conversationId || ts?.cascadeId || ts?.speed?.conversationId);
-      if ((telCid && telCid !== cid) || (ts && (ts.connection === 'local-estimate' || ts.source === 'local-estimate'))) continue;
+      if ((telCid && telCid !== cid) || (ts && isOfflineOrStalePayload(ts))) continue;
       if (!(barCid === cid || telCid === cid || (!telApi && cvCid === cid))) continue;
       const match = /(\d+(?:\.\d+)?)\s*%/.exec(bar.shadowRoot?.getElementById?.('context-percent')?.textContent || '');
       if (match) return Math.round(Number(match[1]));
@@ -345,10 +369,10 @@
         const liveUrl = checkUrl();
         if (liveUrl === false) return badSnap({ cidMismatch: true });
         const rawCid = typeof raw?.cascadeId === 'string' ? raw.cascadeId.trim().toLowerCase() : '';
-        if (!raw || !Number.isFinite(raw.usedFraction) || raw.verifiedCid === false || (hasOwn(raw, 'cascadeId') && !rawCid) || (rawCid && cid && rawCid !== cid)) return badSnap();
+        if (!raw || raw.connection === 'offline' || raw.connection === 'stale' || raw.restoredFromHistory === true || !Number.isFinite(raw.usedFraction) || raw.verifiedCid === false || (hasOwn(raw, 'cascadeId') && !rawCid) || (rawCid && cid && rawCid !== cid)) return badSnap();
         const finalCid = rawCid || cid;
         if (liveUrl && finalCid && liveUrl !== finalCid) return badSnap({ cidMismatch: true });
-        const res = { ...okSnap(raw.usedFraction, finalCid), compactedCount: Number(raw.compactedCount) || 0, estimatedAfterCompaction: raw.estimatedAfterCompaction === true };
+        const res = { ...okSnap(raw.usedFraction, finalCid), compactedCount: readCompactedCount(raw), estimatedAfterCompaction: raw.estimatedAfterCompaction === true || raw.compacted === true };
         if (raw.streaming !== undefined) res.streaming = Boolean(raw.streaming);
         if (raw.pendingApproval !== undefined) res.pendingApproval = Boolean(raw.pendingApproval);
         if (raw.subagentBusy !== undefined) res.subagentBusy = Boolean(raw.subagentBusy);
@@ -369,9 +393,8 @@
         if (liveUrl === false) return badSnap({ cidMismatch: true });
         const pCid = String(payload?.conversationId || payload?.cascadeId || payload?.speed?.conversationId || '').trim().toLowerCase();
         const frac = payload?.speed?.context?.usedFraction ?? payload?.context?.usedFraction;
-        if (!payload || payload.connection === 'local-estimate' || payload.source === 'local-estimate' || !GUID_RE.test(pCid) || pCid !== cid || (liveUrl && pCid !== liveUrl) || !Number.isFinite(frac)) return badSnap();
-        const compacted = payload?.compactedAtStepIndices || payload?.speed?.compactedAtStepIndices;
-        return { ...okSnap(frac, cid), compactedCount: Array.isArray(compacted) ? compacted.length : 0, estimatedAfterCompaction: payload?.estimatedAfterCompaction === true || payload?.speed?.context?.estimatedAfterCompaction === true };
+        if (isOfflineOrStalePayload(payload) || !GUID_RE.test(pCid) || pCid !== cid || (liveUrl && pCid !== liveUrl) || !Number.isFinite(frac)) return badSnap();
+        return { ...okSnap(frac, cid), compactedCount: readCompactedCount(payload), estimatedAfterCompaction: payload?.estimatedAfterCompaction === true || payload?.compacted === true || payload?.speed?.context?.estimatedAfterCompaction === true || payload?.speed?.context?.compacted === true };
       }).catch(() => badSnap());
     }
     const pct = readPanePulseBarPct(cid, convView, win);

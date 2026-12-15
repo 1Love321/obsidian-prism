@@ -216,6 +216,7 @@ test('Scenario 2: Subagent / background task active while status===1 fires NEXT_
   const store = {
     dispatch() {},
     getState: () => ({
+      modelSelection: { byConversation: { [CID]: { model: 1532 } } },
       trajectorySummaries: {
         summaries: { [CID]: { status: 1, notFullyIdle: true, hasRunningSubagents: true, backgroundTaskCount: 1 } },
       },
@@ -259,7 +260,10 @@ test('Scenario 3: pendingApproval / mainStreaming / hostCompacting pause in wait
   let sentCount = 0;
   const store = {
     dispatch() {},
-    getState: () => ({ trajectorySummaries: { summaries: { [CID]: { status: statusCode } } } }),
+    getState: () => ({
+      modelSelection: { byConversation: { [CID]: { model: 1532 } } },
+      trajectorySummaries: { summaries: { [CID]: { status: statusCode } } },
+    }),
   };
   const h = createFlowHarness({ cid: CID, lang: 'en', fiberServices: { ls: { sendUserCascadeMessage: async () => { sentCount += 1; } }, store } });
   const ctrl = cgClient.createContextGuardController({
@@ -445,4 +449,214 @@ test('Scenario 6: #context-card 5-threshold rail switching, manual button, and f
   assert.equal(/^[\x20-\x7e]*$/.test(cgI18n.ASSETS.CARD_CSS), true);
   assert.equal(typeof cgShield.sendSilentCompactRpc, 'function');
   assert.equal(typeof cgShield.readHostBusyState, 'function');
+});
+
+test('A1/A2/A3/A4/A5/A6 + B1/B2/B3 context-guard hardening regressions', async () => {
+  const CID = 'dddddddd-1111-4222-8333-444444444444';
+  const CID_B = 'eeeeeeee-1111-4222-8333-444444444444';
+  const { contextMetrics, safeContext } = await import('../vendor/pulse-dashboard/sidecars/panel/context.mjs');
+
+  // A4: contextMetrics & safeContext preserve compactedCount
+  const cm = contextMetrics({ estimatedTokensUsed: 40000, maxContextTokens: 100000 }, { model: 'gemini-4-carbon', compacted: true, compactedCount: 2 });
+  assert.equal(cm.compactedCount, 2);
+  assert.equal(safeContext(cm).compactedCount, 2);
+
+  // A6: 2.40.1 modelSelection choice.value works & auto mode without modelSelection fails closed
+  const sentAuto = [];
+  const lsFail = { sendUserCascadeMessage: async (...a) => sentAuto.push(a) };
+  const hNoModel = createFlowHarness({
+    cid: CID,
+    fiberServices: {
+      ls: lsFail,
+      store: { dispatch() {}, getState: () => ({ trajectorySummaries: { summaries: { [CID]: { status: 1 } } } }) },
+      inputProps: { slashCommandChoices: [{ name: 'compact', type: 1 }] },
+    },
+  });
+  const resFail = await cgShield.sendSilentCompactRpc(hNoModel.win, hNoModel.doc, CID, hNoModel.convView, { manual: false });
+  assert.equal(resFail.ok, false);
+  assert.equal(resFail.reason, 'model-unavailable');
+  assert.equal(sentAuto.length, 0);
+
+  const hChoiceVal = createFlowHarness({
+    cid: CID,
+    fiberServices: {
+      ls: lsFail,
+      store: { dispatch() {}, getState: () => ({ modelSelection: { byConversation: { [CID]: { value: 1532 } } } }) },
+      inputProps: { slashCommandChoices: [{ name: 'compact', type: 1 }] },
+    },
+  });
+  const resChoice = await cgShield.sendSilentCompactRpc(hChoiceVal.win, hChoiceVal.doc, CID, hChoiceVal.convView, { manual: false });
+  assert.equal(resChoice.ok, true);
+  assert.equal(sentAuto.length, 1);
+
+  const hAliasChoice = createFlowHarness({
+    cid: CID,
+    fiberServices: {
+      ls: lsFail,
+      store: { dispatch() {}, getState: () => ({ userStatus: { cascadeModelConfigData: { clientModelConfigs: [{ modelOrAlias: { choice: { value: 1532 } } }] } } }) },
+      inputProps: { slashCommandChoices: [{ name: 'compact', type: 1 }] },
+    },
+  });
+  const resAlias = await cgShield.sendSilentCompactRpc(hAliasChoice.win, hAliasChoice.doc, CID, hAliasChoice.convView, { manual: false });
+  assert.equal(resAlias.ok, true);
+  assert.equal(sentAuto.length, 2);
+
+  // A1: reject foreign convView Pulse card & cross-session trigger
+  const h1 = createFlowHarness({ cid: CID, lang: 'en' });
+  const foreignConv = h1.makeEl('div');
+  foreignConv.setAttribute('data-testid', 'conversation-view');
+  foreignConv.setAttribute('data-cascade-id', CID_B);
+  const foreignPulse = h1.makeEl('div');
+  foreignPulse.setAttribute('id', 'ag-prism-pulse-bar');
+  foreignConv.appendChild(foreignPulse);
+  h1.doc.body.insertBefore(foreignPulse, h1.pulseHost);
+  foreignPulse.remove();
+  foreignConv.appendChild(foreignPulse);
+  assert.equal(cgShield.getPulseHost(h1.doc, h1.convView), h1.pulseHost);
+
+  // A2: per-cid inFlight lock blocks duplicate RPC across rapid A->B->A switch
+  let rpcCount = 0;
+  let resolveRpc;
+  let curCid = CID;
+  let curFrac = 0.88;
+  let curBusy = false;
+  let curOffline = false;
+  let curEstAfter = false;
+  const ctrl = cgClient.createContextGuardController({
+    win: h1.win, doc: h1.doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false, settleMs: 10,
+    getContextSnapshot: async ({ cascadeId }) => ({
+      cascadeId, verifiedCid: true,
+      usedFraction: cascadeId === CID ? curFrac : 0.3,
+      compactedCount: 0,
+      estimatedAfterCompaction: curEstAfter,
+      connection: curOffline ? 'offline' : 'live',
+      restoredFromHistory: curOffline,
+      streaming: curBusy,
+      pendingApproval: false,
+    }),
+    sendSilentCompactRpc: async () => {
+      rpcCount += 1;
+      return new Promise((r) => { resolveRpc = r; });
+    },
+  });
+  // A3: offline/restoredFromHistory skipped
+  curOffline = true;
+  await ctrl.evaluateNow();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(rpcCount, 0);
+  curOffline = false;
+
+  // Trigger A auto-compact & switch A->B->A while inFlight
+  await ctrl.evaluateNow();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(rpcCount, 1);
+  curCid = CID_B;
+  h1.convView.setAttribute('data-cascade-id', CID_B);
+  h1.win.location.pathname = `/c/${CID_B}`;
+  await ctrl.evaluateNow();
+  curCid = CID;
+  h1.convView.setAttribute('data-cascade-id', CID);
+  h1.win.location.pathname = `/c/${CID}`;
+  await ctrl.evaluateNow();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(rpcCount, 1);
+  resolveRpc({ ok: true });
+  await new Promise((r) => setTimeout(r, 20));
+  ctrl.destroy();
+
+  // A5: drop 88% -> 73% (< 80% without needing <= 70%) unlocks & clears autoSentAtPct after cooldown
+  const hA5 = createFlowHarness({ cid: CID, lang: 'en' });
+  let a5Clock = 100000;
+  let a5Frac = 0.88;
+  let a5Rpc = 0;
+  const ctrlA5 = cgClient.createContextGuardController({
+    win: hA5.win, doc: hA5.doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false, settleMs: 10, now: () => a5Clock,
+    getContextSnapshot: async () => ({
+      cascadeId: CID, verifiedCid: true, usedFraction: a5Frac, compactedCount: a5Rpc, streaming: false, pendingApproval: false,
+    }),
+    sendSilentCompactRpc: async () => { a5Rpc += 1; return { ok: true }; },
+  });
+  await ctrlA5.evaluateNow();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(a5Rpc, 1);
+  a5Frac = 0.73;
+  await ctrlA5.evaluateNow();
+  assert.equal(ctrlA5.getStatus().state, 'done');
+  assert.equal(ctrlA5.getDebugState().autoSentAtPct, null);
+  a5Clock += 125000;
+  a5Frac = 0.84;
+  await ctrlA5.evaluateNow();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(a5Rpc, 2);
+  ctrlA5.destroy();
+
+  // A4: estimatedAfterCompaction drop triggers native compaction guard
+  const hEst = createFlowHarness({ cid: CID, lang: 'en' });
+  let estRpc = 0;
+  let estPhase = 0;
+  const ctrlEst2 = cgClient.createContextGuardController({
+    win: hEst.win, doc: hEst.doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false, settleMs: 100,
+    getContextSnapshot: async () => ({
+      cascadeId: CID, verifiedCid: true,
+      usedFraction: estPhase === 0 ? 0.86 : 0.52,
+      compactedCount: 0,
+      estimatedAfterCompaction: estPhase > 0,
+      streaming: false, pendingApproval: false,
+    }),
+    sendSilentCompactRpc: async () => { estRpc += 1; return { ok: true }; },
+  });
+  await ctrlEst2.evaluateNow();
+  estPhase = 1;
+  await ctrlEst2.evaluateNow();
+  await new Promise((r) => setTimeout(r, 130));
+  assert.equal(estRpc, 0);
+  assert.equal(ctrlEst2.getStatus().state, 'done');
+  ctrlEst2.destroy();
+
+  // B1: manual compact-now while busy enters waiting with stWaitTip & auto-fires on idle
+  const hBusy = createFlowHarness({ cid: CID, lang: 'en' });
+  let isBusy = true;
+  let busyRpc = 0;
+  const ctrlBusy = cgClient.createContextGuardController({
+    win: hBusy.win, doc: hBusy.doc, enabled: true, compactThreshold: 'off', lang: 'en', autoPoll: false, settleMs: 10,
+    getContextSnapshot: async () => ({
+      cascadeId: CID, verifiedCid: true, usedFraction: 0.4, compactedCount: 0, streaming: isBusy, pendingApproval: false,
+    }),
+    sendSilentCompactRpc: async () => { busyRpc += 1; return { ok: true }; },
+  });
+  await ctrlBusy.evaluateNow();
+  hBusy.ctxCard.querySelector('button[data-ag-pcg-act="compact-now"]').click();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(busyRpc, 0);
+  assert.equal(ctrlBusy.getStatus().state, 'waiting');
+  assert.ok(ctrlBusy.getStatus().statusTip.length > 0);
+  isBusy = false;
+  await ctrlBusy.evaluateNow();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(busyRpc, 1);
+  ctrlBusy.destroy();
+
+  // B3: idleLowBypass skips doc.querySelectorAll when idle below threshold (after init)
+  const hLow = createFlowHarness({ cid: CID, lang: 'en' });
+  let qsaCalls = 0;
+  const origQsa = hLow.doc.querySelectorAll;
+  hLow.doc.querySelectorAll = (sel) => { qsaCalls += 1; return origQsa(sel); };
+  const ctrlLow = cgClient.createContextGuardController({
+    win: hLow.win, doc: hLow.doc, enabled: true, compactThreshold: '80', lang: 'en', autoPoll: false,
+    getContextSnapshot: async () => ({ cascadeId: CID, verifiedCid: true, usedFraction: 0.35, compactedCount: 0 }),
+  });
+  await ctrlLow.evaluateNow();
+  qsaCalls = 0;
+  await ctrlLow.evaluateNow();
+  assert.equal(qsaCalls, 0);
+  ctrlLow.destroy();
+
+  // B2: all 11 locales updated wsContextGuardSafeHint
+  for (const rel of ['dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js']) {
+    require(`../vendor/prism-dock/${rel}`);
+  }
+  const packs = globalThis.__agPrismDockI18n?.packs || {};
+  for (const loc of ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+    assert.ok(String(packs[loc]?.wsContextGuardSafeHint || '').includes('/compact'), `missing /compact hint in ${loc}`);
+  }
 });
